@@ -2,7 +2,7 @@
 name = "dora-rerun"
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
+rust-version = "1.95.0"
 documentation.workspace = true
 description.workspace = true
 license.workspace = true
@@ -15,9 +15,9 @@ default = []
 python = ["pyo3"]
 
 [dependencies]
-dora-node-api = { workspace = true, features = ["tracing"] }
+dora-node-api = { version = "=1.1.0", default-features = false, features = ["tracing", "arrow-v59"] }
 eyre = "0.6.8"
-tokio = { version = "1.24.2", features = ["rt"] }
+tokio = { version = "1.24.2", features = ["rt-multi-thread"] }
 rerun = { version = "0.24.0", features = ["web_viewer", "image"] }
 ndarray = "0.15.6"
 k = "0.32"

@@ -1,6 +1,6 @@
 use dora_node_api::{
-    ArrowData, Metadata, Parameter,
-    arrow::{
+    DoraArray, Metadata, Parameter,
+    arrow_v59::{
         array::AsArray,
         datatypes::{
             DataType, Float16Type, Float32Type, Float64Type, Int16Type, Int32Type, Int64Type,
@@ -14,9 +14,10 @@ use rerun::{RecordingStream, Text};
 pub fn update_boxes2d(
     rec: &RecordingStream,
     id: DataId,
-    data: ArrowData,
+    data: DoraArray,
     metadata: Metadata,
 ) -> Result<()> {
+    let data = data.as_array();
     let format = if let Some(Parameter::String(format)) = metadata.parameters.get("format") {
         format
     } else {

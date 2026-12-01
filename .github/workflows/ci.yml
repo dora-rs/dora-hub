@@ -105,6 +105,7 @@ jobs:
     timeout-minutes: 60
     env:
       OPERATING_MODE: SAVE
+      DORA_VERSION: "1.1.0"
     steps:
       - uses: actions/checkout@v5
       - uses: r7kamura/rust-problem-matchers@v1.1.0
@@ -129,13 +130,13 @@ jobs:
         with:
           enable-cache: true
           activate-environment: true
+          python-version: "3.12"
 
-      - name: Get dora-cli version
-        id: dora-version
+      - name: Pin the Dora Python SDK for examples
         run: |
-          VERSION=$(curl -s -A "dora-hub-ci (github.com/dora-rs/dora-hub)" https://crates.io/api/v1/crates/dora-cli | jq -r '.crate.max_stable_version // .crate.max_version')
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "Dora version: $VERSION"
+          constraints="$RUNNER_TEMP/dora-example-constraints.txt"
+          printf 'dora-rs==%s\n' "$DORA_VERSION" > "$constraints"
+          echo "UV_CONSTRAINT=$constraints" >> "$GITHUB_ENV"
 
       - name: Restore cargo binaries cache
         id: cache-cargo-restore
@@ -145,12 +146,12 @@ jobs:
             ~/.cargo/bin
             ~/.cargo/.crates.toml
             ~/.cargo/.crates2.json
-          key: ${{ runner.os }}-cargo-bins-${{ steps.dora-version.outputs.version }}
+          key: ${{ runner.os }}-cargo-bins-${{ env.DORA_VERSION }}
           restore-keys: |
             ${{ runner.os }}-cargo-bins
 
       - name: Install dora
-        run: cargo install dora-cli --locked
+        run: cargo install dora-cli --version "$DORA_VERSION" --locked
 
       - name: Start dora daemon
         run: dora up
@@ -232,4 +233,4 @@ jobs:
             ~/.cargo/bin
             ~/.cargo/.crates.toml
             ~/.cargo/.crates2.json
-          key: ${{ runner.os }}-cargo-bins-${{ steps.dora-version.outputs.version }}
+          key: ${{ runner.os }}-cargo-bins-${{ env.DORA_VERSION }}
