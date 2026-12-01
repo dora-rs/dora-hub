@@ -1,0 +1,62 @@
+apiVersion: 1
+name: dora-rcdl-detector
+namespace: dora-rs
+description: YOLO object detection on the RK3588 NPU using Rockchip RCDL.
+categories: [ml-inference]
+keywords: [rockchip, rk3588, rknn, vision, yolo]
+runtime: python
+entrypoint: dora-rcdl-detector
+build: pip install ../dora-vision-common .
+dora: ">=1.1.0,<2"
+platforms: [linux-aarch64]
+inputs:
+  image:
+    required: false
+    type: std/media/v1/Image
+    description: Flat UInt8 Arrow array with width, height, and bgr8 or rgb8 encoding.
+  video:
+    required: false
+    description: Ordered H.264 Arrow Binary chunks. An empty chunk with eos=true flushes the stream.
+outputs:
+  bbox:
+    description: Dora YOLO Arrow struct with bbox, conf, and labels lists.
+  metrics:
+    description: Optional JSON summary for the timed replay.
+env:
+  MODEL:
+    description: Absolute path to the RK3588 YOLOv8n RKNN file.
+  MODE:
+    default: image
+    description: Select image or video and wire the matching input.
+  WORKERS:
+    default: 1
+    type: int
+  CONFIDENCE:
+    default: 0.25
+    type: float
+  PREPROCESSOR:
+    default: auto
+    description: Image preprocessing backend, auto, cpu, or rga.
+  SCHEDULER:
+    default: fifo
+    description: fifo or weighted raw image scheduling.
+  QUEUE_PER_STREAM:
+    type: int
+    default: 4
+  DEADLINE_MS:
+    type: int
+    default: 250
+  REPORT_METRICS:
+    default: "0"
+    description: Set to "1" to emit the optional metrics output.
+  DMA_HEAP:
+    default: system
+    description: Decoder buffer heap in video mode, system or system-dma32.
+example: |
+  - id: detector
+    hub: dora-rs/dora-rcdl-detector@^0.1
+    inputs:
+      image: camera/image
+    outputs: [bbox]
+    env:
+      MODEL: /opt/models/yolov8n_rk3588.rknn
