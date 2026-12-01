@@ -50,6 +50,12 @@ else
         cargo test
 
         pip install "maturin[zig, patchelf]"
+        # Build dav1d from source and link it statically into the wheel. The
+        # runner's libdav1d needs GLIBC 2.32/2.34, newer than manylinux_2_28
+        # allows. These variables only affect crates that use system-deps for
+        # dav1d (dav1d-sys).
+        export SYSTEM_DEPS_DAV1D_BUILD_INTERNAL=always
+        export SYSTEM_DEPS_DAV1D_LINK=static
         maturin build --release --compatibility manylinux_2_28 --zig -o dist
         # If GITHUB_EVENT_NAME is release or workflow_dispatch, publish the wheel on multiple platforms
         if [ "$GITHUB_EVENT_NAME" == "release" ] || [ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]; then
@@ -59,8 +65,8 @@ else
             sudo rm -rf /usr/share/dotnet/
             sudo rm -rf /opt/ghc/
 
-            # Build dav1d from source for cross-compilation targets
-            export SYSTEM_DEPS_DAV1D_BUILD_INTERNAL=always
+            # dav1d is built from source and linked statically for the
+            # cross-compilation targets too (see the variables set above).
 
             # aarch64-unknown-linux-gnu
             rustup target add aarch64-unknown-linux-gnu

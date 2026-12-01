@@ -87,7 +87,9 @@ jobs:
       # (and turn the whole run red). Report each node's status on its own.
       fail-fast: false
       matrix:
-        platform: [ubuntu-24.04, macos-14]
+        # macos-14 runners are retired: GitHub cancels their jobs with "The
+        # configuration 'macos-14-arm64-us-default' is not supported".
+        platform: [ubuntu-24.04, macos-15]
         folder: ${{ fromJson(needs.find-jobs.outputs.folders )}}
     steps:
       # Runs first, before checkout — node-hub/<folder> doesn't exist yet, so it
