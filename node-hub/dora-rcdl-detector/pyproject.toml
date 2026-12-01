@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dora-rcdl-detector"
+version = "0.1.0"
+description = "YOLO object detection on the RK3588 NPU using Rockchip RCDL"
+license = { text = "Apache-2.0" }
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["dora-rs>=1.1,<2", "dora-vision-common>=0.1,<0.2"]
+
+[dependency-groups]
+dev = ["pytest >=8.1.1", "ruff >=0.9.1"]
+
+[project.scripts]
+dora-rcdl-detector = "dora_rcdl_detector.main:main"
+
+[tool.setuptools.packages.find]
+include = ["dora_rcdl_detector*"]
+
+# dora-vision-common is not on PyPI; it lives next to this node.
+[tool.uv.sources]
+dora-vision-common = { path = "../dora-vision-common" }
+
+[tool.ruff.lint]
+extend-select = [
+  "D",    # pydocstyle
+  "UP",   # Ruff's UP rule
+  "PERF", # Ruff's PERF rule
+  "RET",  # Ruff's RET rule
+  "RSE",  # Ruff's RSE rule
+  "NPY",  # Ruff's NPY rule
+  "N",    # Ruff's N rule
+  "I",    # Ruff's I rule
+]
