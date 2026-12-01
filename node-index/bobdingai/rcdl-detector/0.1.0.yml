@@ -73,4 +73,5 @@ source:
   rev: e242e4babbaf5d21a9dc70cd363641825f40490f
   subdir: nodes/rcdl-detector
 published: 2026-12-01T04:11:34Z
-yanked: false
+yanked: true
+yank_reason: Moved to the official node dora-rs/dora-rcdl-detector (same code, now maintained in dora-rs/dora-hub node-hub).
