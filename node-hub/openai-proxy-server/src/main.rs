@@ -1,7 +1,5 @@
 use dora_node_api::{
-    self, DoraNode, Event,
-    arrow::array::{AsArray, StringArray},
-    dora_core::config::DataId,
+    self, DoraNode, Event, arrow_v59::array::AsArray, dora_core::config::DataId,
     merged::MergeExternalSend,
 };
 
@@ -89,12 +87,8 @@ async fn main() -> eyre::Result<()> {
                 }
                 ServerEvent::ChatCompletionRequest { request, reply } => {
                     let texts = request.to_texts();
-                    node.send_output(
-                        output_id.clone(),
-                        Default::default(),
-                        StringArray::from(texts),
-                    )
-                    .context("failed to send dora output")?;
+                    node.send_output(output_id.clone(), Default::default(), texts)
+                        .context("failed to send dora output")?;
 
                     reply_channels.push_back((reply, 0_u64, request.model));
                 }
@@ -109,7 +103,7 @@ async fn main() -> eyre::Result<()> {
                         "text" => {
                             let (reply_channel, prompt_tokens, model) =
                                 reply_channels.pop_front().context("no reply channel")?;
-                            let data = data.as_string::<i32>();
+                            let data = data.as_array().as_string::<i32>();
                             let string = data.iter().fold("".to_string(), |mut acc, s| {
                                 if let Some(s) = s {
                                     acc.push('\n');

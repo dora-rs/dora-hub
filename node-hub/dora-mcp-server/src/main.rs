@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use dora_node_api::{
     DoraNode, Event, MetadataParameters, Parameter,
-    arrow::array::{AsArray, StringArray},
+    arrow_v59::array::AsArray,
     dora_core::config::DataId,
     merged::{MergeExternalSend, MergedEvent},
 };
@@ -83,12 +83,8 @@ async fn main() -> eyre::Result<()> {
                     let mut metadata = MetadataParameters::default();
                     let call_id = gen_call_id();
                     metadata.insert("__dora_call_id".into(), Parameter::String(call_id.clone()));
-                    node.send_output(
-                        DataId::from(output.clone()),
-                        metadata,
-                        StringArray::from(vec![data]),
-                    )
-                    .context("failed to send dora output")?;
+                    node.send_output(DataId::from(output.clone()), metadata, vec![data])
+                        .context("failed to send dora output")?;
 
                     reply_channels.insert(call_id, reply);
                 }
@@ -97,7 +93,7 @@ async fn main() -> eyre::Result<()> {
                 Event::Input { id, data, metadata } => {
                     match id.as_str() {
                         "request" => {
-                            let data = data.as_string::<i32>().iter().fold(
+                            let data = data.as_array().as_string::<i32>().iter().fold(
                                 "".to_string(),
                                 |mut acc, s| {
                                     if let Some(s) = s {
@@ -118,9 +114,7 @@ async fn main() -> eyre::Result<()> {
                                 node.send_output(
                                     DataId::from("response".to_owned()),
                                     metadata.parameters,
-                                    StringArray::from(vec![
-                                        serde_json::to_string(&result).unwrap(),
-                                    ]),
+                                    vec![serde_json::to_string(&result).unwrap()],
                                 )
                                 .context("failed to send dora output")?;
                             }
@@ -134,7 +128,7 @@ async fn main() -> eyre::Result<()> {
                             };
                             let reply_channel =
                                 reply_channels.remove(call_id).context("no reply channel")?;
-                            let data = data.as_string::<i32>();
+                            let data = data.as_array().as_string::<i32>();
                             let data = data.iter().fold("".to_string(), |mut acc, s| {
                                 if let Some(s) = s {
                                     acc.push('\n');

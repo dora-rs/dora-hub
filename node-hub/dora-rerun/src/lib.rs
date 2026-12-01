@@ -4,7 +4,7 @@ use std::{collections::HashMap, env::VarError, path::Path};
 
 use dora_node_api::{
     DoraNode, Event, Parameter,
-    arrow::{
+    arrow_v59::{
         array::{Array, AsArray, Float32Array, Float64Array, StringArray, UInt8Array, UInt16Array},
         datatypes::Float32Type,
     },
@@ -25,8 +25,9 @@ use series::update_series;
 use urdf::{init_urdf, update_visualization};
 
 pub fn lib_main() -> Result<()> {
-    // rerun `serve()` requires to have a running Tokio runtime in the current context.
-    let rt = tokio::runtime::Builder::new_current_thread()
+    // Rerun needs an entered Tokio runtime, and Dora's Zenoh setup uses block_in_place.
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
         .build()
         .expect("Failed to create tokio runtime");
     let _guard = rt.enter();
@@ -204,7 +205,7 @@ pub fn lib_main() -> Result<()> {
                     };
 
                     if encoding == "bgr8" {
-                        let buffer: &UInt8Array = data.as_any().downcast_ref().unwrap();
+                        let buffer: &UInt8Array = data.as_array().as_any().downcast_ref().unwrap();
                         let buffer: &[u8] = buffer.values();
 
                         // Transpose values from BGR to RGB
@@ -221,7 +222,7 @@ pub fn lib_main() -> Result<()> {
                         rec.log(id.as_str(), &image)
                             .context("could not log image")?;
                     } else if encoding == "rgb8" {
-                        let buffer: &UInt8Array = data.as_any().downcast_ref().unwrap();
+                        let buffer: &UInt8Array = data.as_array().as_any().downcast_ref().unwrap();
                         image_cache.insert(id.clone(), buffer.values().to_vec());
                         let buffer: &[u8] = buffer.values();
                         let image_buffer = ImageBuffer::from(buffer);
@@ -233,7 +234,7 @@ pub fn lib_main() -> Result<()> {
                         rec.log(id.as_str(), &image)
                             .context("could not log image")?;
                     } else if ["jpeg", "png", "avif"].contains(&encoding) {
-                        let buffer: &UInt8Array = data.as_any().downcast_ref().unwrap();
+                        let buffer: &UInt8Array = data.as_array().as_any().downcast_ref().unwrap();
                         let buffer: &[u8] = buffer.values();
 
                         let image = rerun::EncodedImage::from_file_contents(buffer.to_vec());
@@ -324,9 +325,10 @@ pub fn lib_main() -> Result<()> {
                             .context("could not log pinhole camera")?;
 
                         // Convert depth data to DepthImage
-                        match data.data_type() {
-                            dora_node_api::arrow::datatypes::DataType::Float32 => {
-                                let buffer: &Float32Array = data.as_any().downcast_ref().unwrap();
+                        match data.as_array().data_type() {
+                            dora_node_api::arrow_v59::datatypes::DataType::Float32 => {
+                                let buffer: &Float32Array =
+                                    data.as_array().as_any().downcast_ref().unwrap();
                                 let depth_values: Vec<f32> = buffer.values().to_vec();
 
                                 let depth_image = rerun::external::ndarray::Array::from_shape_vec(
@@ -345,8 +347,9 @@ pub fn lib_main() -> Result<()> {
                                 )
                                 .context("could not log depth image")?;
                             }
-                            dora_node_api::arrow::datatypes::DataType::Float64 => {
-                                let buffer: &Float64Array = data.as_any().downcast_ref().unwrap();
+                            dora_node_api::arrow_v59::datatypes::DataType::Float64 => {
+                                let buffer: &Float64Array =
+                                    data.as_array().as_any().downcast_ref().unwrap();
                                 let depth_values: Vec<f32> =
                                     buffer.values().iter().map(|&v| v as f32).collect();
 
@@ -366,8 +369,9 @@ pub fn lib_main() -> Result<()> {
                                 )
                                 .context("could not log depth image")?;
                             }
-                            dora_node_api::arrow::datatypes::DataType::UInt16 => {
-                                let buffer: &UInt16Array = data.as_any().downcast_ref().unwrap();
+                            dora_node_api::arrow_v59::datatypes::DataType::UInt16 => {
+                                let buffer: &UInt16Array =
+                                    data.as_array().as_any().downcast_ref().unwrap();
                                 // Convert from millimeters to meters
                                 let depth_values: Vec<f32> =
                                     buffer.values().iter().map(|&v| v as f32 / 1000.0).collect();
@@ -391,7 +395,7 @@ pub fn lib_main() -> Result<()> {
                             _ => {
                                 return Err(eyre!(
                                     "Depth data must be Float32Array, Float64Array, or UInt16Array, got {}.",
-                                    data.data_type()
+                                    data.as_array().data_type()
                                 ));
                             }
                         }
@@ -406,7 +410,7 @@ pub fn lib_main() -> Result<()> {
                     }
                 }
                 "text" => {
-                    let buffer: StringArray = data.to_data().into();
+                    let buffer: StringArray = data.as_array().to_data().into();
                     buffer.iter().try_for_each(|string| -> Result<()> {
                         if let Some(str) = string {
                             let chars = str.chars().collect::<Vec<_>>();
@@ -440,22 +444,23 @@ pub fn lib_main() -> Result<()> {
                     boxes3d::update_boxes3d(&rec, id, data, metadata).context("update boxes 3d")?;
                 }
                 "masks" => {
-                    let masks = if let Some(data) = data.as_primitive_opt::<Float32Type>() {
-                        let data = data
-                            .iter()
-                            .map(|x| if let Some(x) = x { x > 0. } else { false })
-                            .collect::<Vec<_>>();
-                        data
-                    } else if let Some(data) = data.as_boolean_opt() {
-                        let data = data
-                            .iter()
-                            .map(|x| x.unwrap_or_default())
-                            .collect::<Vec<_>>();
-                        data
-                    } else {
-                        println!("Got unexpected data type: {}", data.data_type());
-                        continue;
-                    };
+                    let masks =
+                        if let Some(data) = data.as_array().as_primitive_opt::<Float32Type>() {
+                            let data = data
+                                .iter()
+                                .map(|x| if let Some(x) = x { x > 0. } else { false })
+                                .collect::<Vec<_>>();
+                            data
+                        } else if let Some(data) = data.as_array().as_boolean_opt() {
+                            let data = data
+                                .iter()
+                                .map(|x| x.unwrap_or_default())
+                                .collect::<Vec<_>>();
+                            data
+                        } else {
+                            println!("Got unexpected data type: {}", data.as_array().data_type());
+                            continue;
+                        };
                     mask_cache.insert(id.clone(), masks.clone());
                 }
                 "jointstate" => {
