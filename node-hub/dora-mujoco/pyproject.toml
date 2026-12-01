@@ -29,6 +29,3 @@ extend-select = [
   "RSE",  # Ruff's RSE rule
   "N",    # Ruff's N rule
 ]
-
-[tool.uv.sources]
-robot-descriptions = { git = "https://github.com/robot-descriptions/robot_descriptions.py.git" }

@@ -114,7 +114,12 @@ else
             uv venv --seed -p "$pyver"
             uv pip install .
             echo "CI: Running Linting in $dir..."
-            uv run ruff check .
+            # Lint with a fixed ruff. The nodes ask for `ruff >=0.9.1`, and ruff
+            # 0.16 turned on about 300 more default rules, which they were never
+            # linted against. Raise this together with fixing the nodes. `uv run`
+            # still syncs the node's environment first, so dependency resolution
+            # failures still show up here.
+            uv run --with 'ruff==0.15.22' ruff check .
             echo "CI: Running Pytest in $dir..."
             # Skip pytest when the node declares `.skip-test`
             if [[ -f ".skip-test" ]]; then
