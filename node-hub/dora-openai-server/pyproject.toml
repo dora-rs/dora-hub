@@ -12,7 +12,6 @@ requires-python = ">=3.8"
 
 dependencies = [
   "dora-rs >= 0.3.9",
-  "numpy < 2.0.0",
   "pyarrow >= 5.0.0",
 
   "fastapi >= 0.115",
@@ -38,3 +37,7 @@ extend-select = [
   "N",    # Ruff's N rule
   "I",    # Ruff's I rule
 ]
+
+[tool.ruff.lint.pyupgrade]
+# Pydantic evaluates annotations on the supported Python versions.
+keep-runtime-typing = true
