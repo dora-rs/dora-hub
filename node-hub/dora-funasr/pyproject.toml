@@ -5,7 +5,8 @@ authors = [{ name = "Your Name", email = "email@email.com" }]
 description = "dora-funasr"
 license = { text = "MIT" }
 readme = "README.md"
-requires-python = ">=3.8"
+# torch >= 2.5.1 has no Python 3.8 wheels.
+requires-python = ">=3.9"
 
 dependencies = [
     "dora-rs >= 0.3.9",
