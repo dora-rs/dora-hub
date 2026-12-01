@@ -1,0 +1,76 @@
+manifest:
+  apiVersion: 1
+  name: rcdl-detector
+  namespace: bobdingai
+  description: YOLO object detection on the RK3588 NPU using Rockchip RCDL.
+  categories:
+  - ml-inference
+  keywords:
+  - rockchip
+  - rk3588
+  - rknn
+  - vision
+  - yolo
+  runtime: python
+  entrypoint: launch.py
+  build: python -m pip install ../../packages/dora-vision-common .
+  platforms:
+  - linux-aarch64
+  dora: '>=1.1.0,<2'
+  inputs:
+    image:
+      type: std/media/v1/Image
+      required: false
+      description: Flat UInt8 Arrow array with width, height, and bgr8 or rgb8 encoding.
+    video:
+      required: false
+      description: Ordered H.264 Arrow Binary chunks. An empty chunk with eos=true flushes the stream.
+  outputs:
+    bbox:
+      description: Dora YOLO Arrow struct with bbox, conf, and labels lists.
+    metrics:
+      description: Optional JSON summary for the timed replay.
+  env:
+    CONFIDENCE:
+      type: float
+      default: 0.25
+    DEADLINE_MS:
+      type: int
+      default: 250
+    DMA_HEAP:
+      default: system
+      description: Decoder buffer heap in video mode, system or system-dma32.
+    MODE:
+      default: image
+      description: Select image or video and wire the matching input.
+    MODEL:
+      description: Absolute path to the RK3588 YOLOv8n RKNN file.
+    PREPROCESSOR:
+      default: auto
+      description: Image preprocessing backend, auto, cpu, or rga.
+    QUEUE_PER_STREAM:
+      type: int
+      default: 4
+    REPORT_METRICS:
+      default: '0'
+      description: Set to "1" to emit the optional metrics output.
+    SCHEDULER:
+      default: fifo
+      description: fifo or weighted raw image scheduling.
+    WORKERS:
+      type: int
+      default: 1
+  example: |-
+    - id: detector
+      hub: bobdingai/rcdl-detector@^0.1
+      inputs:
+        image: camera/image
+      outputs: [bbox]
+      env:
+        MODEL: /opt/models/yolov8n_rk3588.rknn
+source:
+  git: https://github.com/bobdingAI/dora-vision-backends.git
+  rev: e242e4babbaf5d21a9dc70cd363641825f40490f
+  subdir: nodes/rcdl-detector
+published: 2026-12-01T04:11:34Z
+yanked: false
