@@ -4125,7 +4125,7 @@ name = "dora-mcp-host"
 version = "0.5.0"
 dependencies = [
  "chrono",
- "dora-node-api 0.5.0",
+ "dora-node-api 1.1.0",
  "eyre",
  "figment",
  "futures",
