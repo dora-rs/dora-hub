@@ -7,7 +7,7 @@ license = { text = "MIT" }
 readme = "README.md"
 requires-python = ">=3.9"
 
-dependencies = ["dora-rs == 0.3.5", "pandas ~= 2.2.2"]
+dependencies = ["dora-rs >= 0.3.5, < 2", "pandas ~= 2.2.2"]
 
 [dependency-groups]
 dev = ["pytest >=8.1.1", "ruff >=0.9.1"]
