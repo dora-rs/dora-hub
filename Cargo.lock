@@ -4224,19 +4224,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "dora-metrics"
-version = "1.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "edea3ba6aa77011c1d8cd4040d22c2b98ec75a64a2c9a0799b55377bd88a92da"
-dependencies = [
- "eyre",
- "opentelemetry 0.32.0",
- "opentelemetry-otlp 0.32.0",
- "opentelemetry-system-metrics",
- "opentelemetry_sdk 0.32.1",
-]
-
-[[package]]
 name = "dora-mistral-rs"
 version = "0.1.0"
 dependencies = [
@@ -4292,7 +4279,6 @@ dependencies = [
  "dora-arrow-convert 1.1.0",
  "dora-core 1.1.0",
  "dora-message 1.1.0",
- "dora-metrics",
  "dora-tracing 1.1.0",
  "eyre",
  "flatbuffers 25.9.23",
@@ -8302,7 +8288,7 @@ dependencies = [
  "statrs",
  "strum 0.27.2",
  "symphonia",
- "sysinfo 0.30.13",
+ "sysinfo",
  "thiserror 2.0.17",
  "tokenizers",
  "tokio",
@@ -9143,16 +9129,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "objc2-io-kit"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "33fafba39597d6dc1fb709123dfa8289d39406734be322956a69f0931c73bb15"
-dependencies = [
- "libc",
- "objc2-core-foundation",
-]
-
-[[package]]
 name = "objc2-io-surface"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9505,19 +9481,6 @@ name = "opentelemetry-semantic-conventions"
 version = "0.30.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "83d059a296a47436748557a353c5e6c5705b9470ef6c95cfc52c21a8814ddac2"
-
-[[package]]
-name = "opentelemetry-system-metrics"
-version = "0.32.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a6a1da8b047fde9105a77156f6daff7212bf32e6f7f315ad60c0e1c45206097e"
-dependencies = [
- "eyre",
- "opentelemetry 0.32.0",
- "sysinfo 0.35.2",
- "tokio",
- "tracing",
-]
 
 [[package]]
 name = "opentelemetry_sdk"
@@ -11782,7 +11745,7 @@ dependencies = [
  "re_log",
  "re_tracing",
  "smallvec",
- "sysinfo 0.30.13",
+ "sysinfo",
  "wasm-bindgen",
  "web-time",
 ]
@@ -15210,20 +15173,6 @@ dependencies = [
  "once_cell",
  "rayon",
  "windows 0.52.0",
-]
-
-[[package]]
-name = "sysinfo"
-version = "0.35.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3c3ffa3e4ff2b324a57f7aeb3c349656c7b127c3c189520251a648102a92496e"
-dependencies = [
- "libc",
- "memchr",
- "ntapi",
- "objc2-core-foundation",
- "objc2-io-kit",
- "windows 0.61.3",
 ]
 
 [[package]]

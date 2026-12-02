@@ -10,5 +10,5 @@ license.workspace = true
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
-dora-node-api = { version = "1.1.0", features = ["tracing"] }
+dora-node-api = { version = "=1.1.0", default-features = false, features = ["tracing"] }
 eyre = "0.6.8"
