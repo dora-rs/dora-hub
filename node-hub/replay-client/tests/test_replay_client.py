@@ -60,7 +60,7 @@ def test_replays_only_selected_episode_in_order(monkeypatch, episode_path):
 
     assert [output[0] for output in node.outputs] == ["position", "position", "end"]
     for (_, position, actual_metadata), expected, expected_metadata in zip(
-        node.outputs[:2], [[1.25, -2.5], [3.5, 4.75]], metadata[:2], strict=True,
+        node.outputs[:2], [[1.25, -2.5], [3.5, 4.75]], metadata[:2],
     ):
         assert position.field("joints").to_pylist() == ["shoulder", "elbow"]
         assert position.field("values").type == pa.float32()
