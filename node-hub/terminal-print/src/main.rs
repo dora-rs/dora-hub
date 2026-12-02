@@ -1,5 +1,4 @@
-use dora_node_api::{self, DoraNode, Event, dora_core::config::NodeId};
-use eyre::Context;
+use dora_node_api::{DoraNode, Event, dora_core::config::NodeId};
 
 fn main() -> eyre::Result<()> {
     let mut printed_error = String::new();
@@ -19,13 +18,11 @@ fn main() -> eyre::Result<()> {
                             id,
                             metadata: _,
                             data,
-                        } => match data.data_type() {
-                            dora_node_api::arrow::datatypes::DataType::Utf8 => {
-                                let received_string: &str =
-                                    TryFrom::try_from(&data).context("expected string message")?;
+                        } => match <&str>::try_from(&data) {
+                            Ok(received_string) => {
                                 println!("Received id: {id}, data: {received_string}");
                             }
-                            _other => {
+                            Err(_) => {
                                 println!("Received id: {id}, data: {data:#?}");
                             }
                         },
