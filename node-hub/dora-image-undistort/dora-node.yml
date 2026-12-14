@@ -1,0 +1,64 @@
+apiVersion: 1
+name: dora-image-undistort
+namespace: dora-rs
+description: >-
+  Remove lens distortion (pinhole or fisheye model) using precomputed OpenCV
+  remap tables and emit rectified images with SOW 4.2 unified 7-field headers
+  and declared output camera intrinsics (O-03).
+categories: [transform, filter]
+keywords: [undistort, camera, pinhole, fisheye, opencv, o-03]
+runtime: python
+entrypoint: dora-image-undistort
+build: pip install .
+dora: ">=1.1.0,<2"
+platforms: [linux-x86_64, linux-aarch64]
+inputs:
+  image:
+    required: true
+    description: >-
+      Raw (rgb8/bgr8/mono8) or compressed (jpeg/png) uint8 Arrow array with
+      metadata width, height, encoding, and original stamp_ns.
+  depth:
+    required: false
+    description: >-
+      Optional aligned 2D depth frame (uint16 or float32) synchronously
+      undistorted with INTER_NEAREST to prevent boundary flying pixels.
+outputs:
+  image:
+    description: >-
+      Undistorted uint8 Arrow array (rgb8/bgr8/mono8) carrying SOW 4.2 7-field
+      header plus declared output intrinsics (camera_model, camera_matrix,
+      focal, principal_point, distortion_coeffs) and primitive=image.
+  depth:
+    description: Optional nearest-neighbor undistorted depth frame carrying declared output intrinsics.
+env:
+  CONFIG_PATH:
+    type: string
+    default: "config.yaml"
+    description: Path to camera calibration YAML configuration.
+  METRICS_OUT:
+    type: string
+    default: ""
+    description: Optional JSON path to write P50/P95 latency metrics on exit.
+  OUTPUT_ENCODING:
+    type: string
+    default: ""
+    description: Optional runtime override for output color encoding (auto | bgr8 | rgb8).
+  DIAG_INTERVAL_FRAMES:
+    type: string
+    default: "0"
+    description: Optional structured diagnostic heartbeat interval in frames (0 disables).
+  DIAG_LOG_ALERTS:
+    type: string
+    default: "false"
+    description: Emit structured JSON alerts to stderr whenever validity != ok.
+example: |
+  nodes:
+    - id: o03-undistort
+      path: dora-image-undistort
+      inputs:
+        image: camera/image
+      outputs:
+        - image
+      env:
+        CONFIG_PATH: node-hub/dora-image-undistort/config.yaml
