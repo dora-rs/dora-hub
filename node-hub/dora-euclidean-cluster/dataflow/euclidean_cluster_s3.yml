@@ -1,0 +1,29 @@
+# 场景 3：稀疏远目标 + 过滤分支（tests/scenarios/scenario_03_sparse_and_filter.pcd）
+#
+#   dora run dataflow/euclidean_cluster_s3.yml
+#
+# 期望：3 帧、每帧 1 个目标（30 m 稀疏目标）、每帧簇点云 906 点。
+# 32 m² 大目标被面积过滤、7 点小簇被最小点数丢弃、高处/超距/孤立噪声被过滤，
+# 这些被丢弃的点不会出现在 clustered_pointcloud 中（916 - 10 = 906）。
+nodes:
+  - id: lidar_replay
+    path: ../build/pointcloud_replay
+    args: ../tests/scenarios/scenario_03_sparse_and_filter.pcd 10 3
+    outputs:
+      - pointcloud
+
+  - id: euclidean_cluster
+    path: ../build/euclidean_cluster_node
+    args: ../config/euclidean_cluster.json
+    inputs:
+      pointcloud: lidar_replay/pointcloud
+    outputs:
+      - LidarRawObject
+      - clustered_pointcloud
+
+  - id: object_sink
+    path: ../build/object_sink
+    args: sink_output/s3 --expect-frames 3 --expect-objects-per-frame 1 --expect-points 906
+    inputs:
+      LidarRawObject: euclidean_cluster/LidarRawObject
+      clustered_pointcloud: euclidean_cluster/clustered_pointcloud
