@@ -1,0 +1,40 @@
+operator_id: O-38
+keypoint_frame: camera_color_optical_frame
+classes: [idle, handover_reach, approaching_workspace, stop_signal]
+window_s: 1.0
+confidence_threshold: 0.55
+workspace:
+  x_min: -1.10
+  x_max: 1.10
+  y_min: 0.00
+  y_max: 2.20
+  z_min: -1.00
+  z_max: 2.00
+class_actions:
+  idle: continue
+  withdraw: continue
+  none: continue
+  handover_reach: cooperate
+  offer_object: cooperate
+  approaching_workspace: yield
+  reach_shared_zone: yield
+  stop_signal: pause
+  stop_gesture: pause
+  unknown: pause
+model_name: rule_based
+max_age_ms: 0.0
+low_conf_action: pause
+missing_action: continue
+rejected_action: pause
+model_params:
+  rule_based:
+    kpt_conf_threshold: 0.30
+    raise_margin_ratio: 0.15
+    reach_horiz_ratio: 0.90
+    reach_vert_ratio: 0.65
+    close_height_ratio: 0.80
+    mocap_yield_distance_m: 1.10
+    approach_growth_ratio: 0.18
+    min_valid_keypoints: 5
+  placeholder: {}
+queue_size: 64

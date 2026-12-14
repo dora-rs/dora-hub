@@ -1,0 +1,37 @@
+apiVersion: 1
+name: dora-intent-recognition
+namespace: dora-rs
+description: Human intent recognition from pose keypoints
+categories: [robot]
+keywords: [intent, cognition, hrc, keypoints, planning]
+runtime: python
+entrypoint: dora-intent-recognition
+build: pip install .
+dora: ">=1.1.0,<2"
+platforms: []
+inputs:
+  keypoints: {required: true, description: COCO-17 pose keypoints}
+  model_switch: {required: false, description: Optional intent model switch}
+outputs:
+  intent:
+    description: >-
+      cognition/v1/Intent Arrow struct with intent_class, confidence, scores
+      (aligned with configured classes order), and window_start_ns
+env:
+  O38_CONFIG: {type: string, default: ""}
+  O38_MODEL_NAME: {type: string, default: "rule_based"}
+  O38_KEYPOINT_FRAME: {type: string, default: "camera_color_optical_frame"}
+  O38_CLASSES: {type: string, default: ""}
+  O38_WINDOW_S: {type: float, default: 1.0}
+  O38_CONFIDENCE_THRESHOLD: {type: float, default: 0.55}
+  O38_FRAME_ID: {type: string, default: "camera_color_optical_frame"}
+  O38_LOW_CONF_THRESHOLD: {type: float, default: 0.55}
+  O38_MAX_AGE_MS: {type: float, default: 0.0}
+  O38_QUEUE_SIZE: {type: int, default: 64}
+example: |
+  - id: intent
+    hub: dora-rs/dora-intent-recognition@^0.1
+    inputs:
+      keypoints: mocap/keypoints
+    outputs:
+      - intent
