@@ -1,0 +1,38 @@
+frames:
+  dictionary: ../../node-hub/dora-frame-transform/tests/fixtures/frames.yml
+  extrinsics: ../../node-hub/dora-frame-transform/tests/fixtures/extrinsics.yml
+
+nodes:
+  - id: sample
+    path: ../../target/release/examples/ft-sample
+    build: cargo build --locked --release -p dora-frame-transform --example ft-sample
+    outputs: [cloud, tf]
+    output_types:
+      cloud: "std/media/v1/PointCloud[fields=xyzi]"
+    output_frames: {cloud: rslidar}
+    env: {MODE: wire}
+
+  - id: ft
+    path: ../../target/release/dora-frame-transform
+    build: cargo build --release -p dora-frame-transform
+    inputs: {cloud: sample/cloud, tf: sample/tf}
+    outputs: [cloud, diag]
+    input_types:
+      cloud: "std/media/v1/PointCloud[fields=xyzi]"
+    output_types:
+      cloud: "std/media/v1/PointCloud[fields=xyzi]"
+    input_frames: {cloud: any}
+    output_frames: {cloud: "env:TARGET_FRAME", diag: none}
+    env:
+      TARGET_FRAME: map
+      DORA_FRAMES: ../../node-hub/dora-frame-transform/tests/fixtures/frames.yml
+      DORA_EXTRINSICS: ../../node-hub/dora-frame-transform/tests/fixtures/extrinsics.yml
+      DIAG_EVERY: "1"
+      TIME_MODE: aligned
+      WAIT_MS: "500"
+
+  - id: check
+    path: ../../target/release/examples/ft-check
+    build: cargo build --locked --release -p dora-frame-transform --example ft-check
+    inputs: {cloud: ft/cloud, diag: ft/diag}
+    env: {MODE: wire}
