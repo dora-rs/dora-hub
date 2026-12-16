@@ -1,0 +1,42 @@
+apiVersion: 1
+name: dora-frame-transform
+namespace: dora-rs
+description: "使用静态外参和可选的带时间戳位姿，将点云变换到目标坐标系。"
+categories: [transform]
+keywords: [frames, tf, point-cloud]
+runtime: rust
+entrypoint: target/release/dora-frame-transform
+build: cargo build --release --target-dir target
+dora: ">=1.1.0"
+inputs:
+  cloud:
+    required: true
+    type: "std/media/v1/PointCloud[fields=xyzi]"
+    description: "点云的源坐标系由 frame_id 指定。"
+  pose:
+    required: false
+    type: std/math/v1/Pose
+    description: "子坐标系在父坐标系中的位姿，元数据中的 child_frame 指定子坐标系。"
+  tf:
+    required: false
+    description: "以 Arrow UInt8 数组传输的 DPT1 v1 报文。"
+outputs:
+  cloud:
+    type: "std/media/v1/PointCloud[fields=xyzi]"
+    description: "目标坐标系 TARGET_FRAME 下的点云，保留采集时间和来源，并附输出序号。"
+  diag:
+    description: "以 UInt8 数组传输的 JSON 诊断信息，消息头的坐标系为 none。"
+# DORA_FRAMES 和 DORA_EXTRINSICS 均为必填项。节点清单不能声明 DORA_* 保留变量，须在数据流中设置。
+# 相关约束见 docs/contract-core/feasibility.md。
+env:
+  TARGET_FRAME: {type: string, description: "点云输出的目标坐标系。"}
+  POINT_FIELDS: {type: string, default: xyzi, description: "点记录格式，可选 xyzi 或 xyz。"}
+  DIAG_EVERY: {type: string, default: "10", description: "每处理多少帧点云发送一次诊断，须为正整数。"}
+  NODE_ID: {type: string, description: "指定诊断消息的来源，默认使用数据流中的节点标识。"}
+  TIME_MODE: {type: string, description: "接入 tf 时默认使用 aligned，其余情况默认使用 compat。"}
+  POSE_CHILDREN: {type: string, description: "同时接入两个位姿端口时，由 pose 更新的动态子坐标系名称，用逗号分隔。"}
+  HISTORY: {type: string, default: "64", description: "每条动态边保留的历史样本数。"}
+  MAX_GAP_MS: {type: string, default: "200", description: "插值前后两个样本的最大时间间隔，单位为毫秒。"}
+  WAIT_MS: {type: string, default: "50", description: "等待后续位姿样本的最长时间，单位为毫秒。"}
+  QUEUE_FRAMES: {type: string, default: "4", description: "等待队列的点云帧数上限。"}
+  QUEUE_BYTES: {type: string, default: "8388608", description: "等待队列中点数据和消息头字符串的总字节数上限。"}

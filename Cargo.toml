@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "node-hub/dora-frame-transform",
     "node-hub/dora-mcp-host",
     "node-hub/dora-mcp-server",
     "node-hub/dora-record",

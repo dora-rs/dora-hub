@@ -102,7 +102,29 @@ else
             cargo test
 
             if [ "$GITHUB_EVENT_NAME" == "release" ] || [ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]; then
-                cargo publish
+                manifest="$(pwd -P)/Cargo.toml"
+                metadata=$(cargo metadata --no-deps --format-version 1)
+                publish=$(jq -ser --arg manifest "$manifest" '
+                    if length != 1 then error("expected one Cargo metadata document") else .[0] end
+                    | [.packages[] | select(.manifest_path == $manifest)]
+                    | if length != 1 then error("expected one package for " + $manifest)
+                      elif (.[0] | has("publish") | not) then error("missing Cargo publish field")
+                      else .[0].publish
+                      end
+                    | if . == null then "publish"
+                      elif . == [] then "skip"
+                      elif type == "array" then
+                          if all(.[]; type == "string" and length > 0) then "publish"
+                          else error("invalid Cargo publish registries")
+                          end
+                      else error("invalid Cargo publish value")
+                      end
+                ' <<< "$metadata")
+                if [[ "$publish" == "skip" ]]; then
+                    echo "Skipping cargo publish for $base_dir (Cargo declares no publish registries)"
+                else
+                    cargo publish
+                fi
             fi
         else
             if [ -f "$dir/pyproject.toml" ]; then

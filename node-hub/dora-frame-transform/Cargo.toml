@@ -1,0 +1,25 @@
+[package]
+name = "dora-frame-transform"
+version = "0.1.0"
+publish = false
+edition = "2024"
+rust-version = "1.95"
+license.workspace = true
+description = "使用静态外参和带时间戳的位姿，将点云变换到指定的 Dora 坐标系"
+
+[dependencies]
+dora-node-api = { git = "https://github.com/dorarobotics-dev/dora.git", rev = "89d8f7a98ae2d712756ae2f460b901a3b38ecca2", default-features = false, features = ["arrow-v59"] }
+dora-transform = { git = "https://github.com/dorarobotics-dev/dora.git", rev = "89d8f7a98ae2d712756ae2f460b901a3b38ecca2" }
+dora-message = { git = "https://github.com/dorarobotics-dev/dora.git", rev = "89d8f7a98ae2d712756ae2f460b901a3b38ecca2" }
+dora-pose-tree = { git = "https://github.com/dorobot-org/dora-pose-tree.git", rev = "395d7f5706112244983d252f5749e7443f91f697" }
+dora-pose-tree-wire = { git = "https://github.com/dorobot-org/dora-pose-tree.git", rev = "395d7f5706112244983d252f5749e7443f91f697" }
+eyre = "0.6"
+serde_json = "1"
+
+[[example]]
+name = "ft-sample"
+path = "../../examples/dora-frame-transform/source.rs"
+
+[[example]]
+name = "ft-check"
+path = "../../examples/dora-frame-transform/check.rs"

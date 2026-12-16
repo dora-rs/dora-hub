@@ -4009,6 +4009,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "dora-arrow-convert"
+version = "1.1.0"
+source = "git+https://github.com/dorarobotics-dev/dora.git?rev=89d8f7a98ae2d712756ae2f460b901a3b38ecca2#89d8f7a98ae2d712756ae2f460b901a3b38ecca2"
+dependencies = [
+ "arrow 59.3.3",
+ "chrono",
+ "eyre",
+ "half",
+ "num",
+ "tracing",
+]
+
+[[package]]
 name = "dora-core"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4042,7 +4055,35 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c402dc5af3bf6b2fd9ded14a4138149d08aa17447bf5617766b208654926478c"
 dependencies = [
  "arrow-schema 59.3.3",
- "dora-message 1.1.0",
+ "dora-message 1.1.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "dunce",
+ "eyre",
+ "fs_extra",
+ "itertools 0.15.0",
+ "json5",
+ "log",
+ "schemars 1.2.3",
+ "semver",
+ "serde",
+ "serde_json",
+ "serde_yaml 0.9.34+deprecated",
+ "splitty",
+ "tokio",
+ "tokio-stream",
+ "tracing",
+ "uuid 1.26.1",
+ "which 8.0.6",
+ "zenoh",
+]
+
+[[package]]
+name = "dora-core"
+version = "1.1.0"
+source = "git+https://github.com/dorarobotics-dev/dora.git?rev=89d8f7a98ae2d712756ae2f460b901a3b38ecca2#89d8f7a98ae2d712756ae2f460b901a3b38ecca2"
+dependencies = [
+ "arrow-schema 59.3.3",
+ "dora-message 1.1.0 (git+https://github.com/dorarobotics-dev/dora.git?rev=89d8f7a98ae2d712756ae2f460b901a3b38ecca2)",
+ "dora-transform",
  "dunce",
  "eyre",
  "fs_extra",
@@ -4092,6 +4133,19 @@ dependencies = [
  "tokio-stream",
  "tracing",
  "uuid 1.26.1",
+]
+
+[[package]]
+name = "dora-frame-transform"
+version = "0.1.0"
+dependencies = [
+ "dora-message 1.1.0 (git+https://github.com/dorarobotics-dev/dora.git?rev=89d8f7a98ae2d712756ae2f460b901a3b38ecca2)",
+ "dora-node-api 1.1.0 (git+https://github.com/dorarobotics-dev/dora.git?rev=89d8f7a98ae2d712756ae2f460b901a3b38ecca2)",
+ "dora-pose-tree",
+ "dora-pose-tree-wire",
+ "dora-transform",
+ "eyre",
+ "serde_json",
 ]
 
 [[package]]
@@ -4150,7 +4204,7 @@ name = "dora-mcp-server"
 version = "0.5.0"
 dependencies = [
  "chrono",
- "dora-node-api 1.1.0",
+ "dora-node-api 1.1.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "eyre",
  "figment",
  "futures",
@@ -4200,6 +4254,33 @@ name = "dora-message"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5bc0b456986c415d2d370134d2129e44dbde73612afcd4fa987cb46221eec3d2"
+dependencies = [
+ "aligned-vec 0.6.4",
+ "arrow-data 59.3.3",
+ "arrow-schema 59.3.3",
+ "chrono",
+ "dirs 6.0.0",
+ "eyre",
+ "getrandom 0.4.3",
+ "libc",
+ "log",
+ "postcard",
+ "schemars 1.2.3",
+ "semver",
+ "serde",
+ "serde-with-expand-env",
+ "serde_json",
+ "serde_yaml 0.9.34+deprecated",
+ "tokio",
+ "uhlc 0.9.0",
+ "uuid 1.26.1",
+ "zenoh-protocol",
+]
+
+[[package]]
+name = "dora-message"
+version = "1.1.0"
+source = "git+https://github.com/dorarobotics-dev/dora.git?rev=89d8f7a98ae2d712756ae2f460b901a3b38ecca2#89d8f7a98ae2d712756ae2f460b901a3b38ecca2"
 dependencies = [
  "aligned-vec 0.6.4",
  "arrow-data 59.3.3",
@@ -4276,9 +4357,9 @@ dependencies = [
  "arrow-schema 59.3.3",
  "chrono",
  "colored 3.1.1",
- "dora-arrow-convert 1.1.0",
- "dora-core 1.1.0",
- "dora-message 1.1.0",
+ "dora-arrow-convert 1.1.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "dora-core 1.1.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "dora-message 1.1.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "dora-tracing 1.1.0",
  "eyre",
  "flatbuffers 25.9.23",
@@ -4290,6 +4371,39 @@ dependencies = [
  "is-terminal",
  "libc",
  "opentelemetry 0.32.0",
+ "serde_json",
+ "serde_yaml 0.9.34+deprecated",
+ "thiserror 2.0.17",
+ "tokio",
+ "tracing",
+ "uuid 1.26.1",
+ "zenoh",
+ "zenoh-ext",
+]
+
+[[package]]
+name = "dora-node-api"
+version = "1.1.0"
+source = "git+https://github.com/dorarobotics-dev/dora.git?rev=89d8f7a98ae2d712756ae2f460b901a3b38ecca2#89d8f7a98ae2d712756ae2f460b901a3b38ecca2"
+dependencies = [
+ "aligned-vec 0.6.4",
+ "arrow 59.3.3",
+ "arrow-json 59.3.3",
+ "arrow-schema 59.3.3",
+ "chrono",
+ "colored 3.1.1",
+ "dora-arrow-convert 1.1.0 (git+https://github.com/dorarobotics-dev/dora.git?rev=89d8f7a98ae2d712756ae2f460b901a3b38ecca2)",
+ "dora-core 1.1.0 (git+https://github.com/dorarobotics-dev/dora.git?rev=89d8f7a98ae2d712756ae2f460b901a3b38ecca2)",
+ "dora-message 1.1.0 (git+https://github.com/dorarobotics-dev/dora.git?rev=89d8f7a98ae2d712756ae2f460b901a3b38ecca2)",
+ "eyre",
+ "flatbuffers 25.9.23",
+ "flume 0.12.0",
+ "futures",
+ "futures-concurrency",
+ "futures-timer",
+ "inquire 0.9.5",
+ "is-terminal",
+ "libc",
  "serde_json",
  "serde_yaml 0.9.34+deprecated",
  "thiserror 2.0.17",
@@ -4314,7 +4428,7 @@ name = "dora-openai-proxy-server"
 version = "0.5.0"
 dependencies = [
  "chrono",
- "dora-node-api 1.1.0",
+ "dora-node-api 1.1.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "eyre",
  "futures",
  "hyper 0.14.32",
@@ -4360,6 +4474,26 @@ dependencies = [
  "trybuild",
  "url",
  "webpki-roots 0.23.1",
+]
+
+[[package]]
+name = "dora-pose-tree"
+version = "0.1.0"
+source = "git+https://github.com/dorobot-org/dora-pose-tree.git?rev=395d7f5706112244983d252f5749e7443f91f697#395d7f5706112244983d252f5749e7443f91f697"
+dependencies = [
+ "bytemuck",
+ "parking_lot",
+ "serde",
+ "serde_yaml 0.9.34+deprecated",
+]
+
+[[package]]
+name = "dora-pose-tree-wire"
+version = "0.1.0"
+source = "git+https://github.com/dorobot-org/dora-pose-tree.git?rev=395d7f5706112244983d252f5749e7443f91f697#395d7f5706112244983d252f5749e7443f91f697"
+dependencies = [
+ "bytemuck",
+ "dora-pose-tree",
 ]
 
 [[package]]
@@ -4425,7 +4559,7 @@ name = "dora-rerun"
 version = "0.5.0"
 dependencies = [
  "bytemuck",
- "dora-node-api 1.1.0",
+ "dora-node-api 1.1.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "eyre",
  "k",
  "ndarray 0.15.6",
@@ -4476,6 +4610,15 @@ dependencies = [
  "tracing-opentelemetry 0.33.0",
  "tracing-subscriber",
  "uuid 1.26.1",
+]
+
+[[package]]
+name = "dora-transform"
+version = "1.1.0"
+source = "git+https://github.com/dorarobotics-dev/dora.git?rev=89d8f7a98ae2d712756ae2f460b901a3b38ecca2#89d8f7a98ae2d712756ae2f460b901a3b38ecca2"
+dependencies = [
+ "serde_yaml 0.9.34+deprecated",
+ "thiserror 2.0.17",
 ]
 
 [[package]]
