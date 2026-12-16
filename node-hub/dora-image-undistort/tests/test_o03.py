@@ -341,4 +341,197 @@ def test_o03_manifest_and_default_config_valid() -> None:
     raw_cfg = yaml.safe_load((node_root / "config.yaml").read_text(encoding="utf-8"))
     cfg = UndistortConfig.from_dict(raw_cfg)
     undist = CameraUndistorter(cfg)
-    assert undist.output_intrinsics_metadata()["camera_model"] == cfg.camera_model
+    assert undist.output_intrinsics_metadata()["camera_model"] == "pinhole"
+    assert undist.output_intrinsics_metadata()["input_camera_model"] == cfg.camera_model
+
+
+def test_o03_packaged_default_config_and_entrypoint_outside_source_tree(
+    tmp_path: object,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import os
+    import shutil
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    from dora_image_undistort.main import load_runtime_config
+
+    work_dir = Path(str(tmp_path))
+    monkeypatch.delenv("CONFIG_PATH", raising=False)
+    monkeypatch.delenv("OUTPUT_ENCODING", raising=False)
+    monkeypatch.chdir(work_dir)
+
+    # Loading default calibration must succeed from outside the source tree with no CONFIG_PATH
+    cfg = load_runtime_config()
+    assert cfg.width > 0 and cfg.height > 0
+
+    # Invoking the installed entrypoint (or module) outside the source tree without CONFIG_PATH
+    # must get past config loading (never FileNotFoundError) and fail only on missing Dora runtime.
+    env = {k: v for k, v in os.environ.items() if k not in ("CONFIG_PATH", "OUTPUT_ENCODING")}
+    exe = shutil.which("dora-image-undistort")
+    cmd = [exe] if exe else [sys.executable, "-m", "dora_image_undistort.main"]
+    proc = subprocess.run(cmd, cwd=work_dir, env=env, capture_output=True, text=True, check=False)
+    assert proc.returncode != 0
+    assert "FileNotFoundError" not in proc.stderr
+    assert "config.yaml" not in proc.stderr
+
+
+@pytest.mark.parametrize(
+    ("model", "dist"),
+    [
+        ("pinhole", [0.0, 0.0, 0.0, 0.0, 0.0]),
+        ("fisheye", [0.0, 0.0, 0.0, 0.0]),
+    ],
+)
+def test_o03_zero_distortion_4x4_uint16_depth_and_nearest_pixelwise_identity(
+    model: str, dist: list[float]
+) -> None:
+    cfg = UndistortConfig.from_dict(
+        {
+            "camera_model": model,
+            "width": 4,
+            "height": 4,
+            "camera_matrix": [[20.0, 0.0, 2.0], [0.0, 20.0, 2.0], [0.0, 0.0, 1.0]],
+            "distortion_coeffs": dist,
+            "interpolation": "nearest",
+        }
+    )
+    undist = CameraUndistorter(cfg)
+
+    depth_u16 = np.arange(1, 17, dtype=np.uint16).reshape(4, 4)
+    rect_depth = undist.undistort_depth(depth_u16)
+    assert rect_depth.dtype == np.uint16
+    assert np.array_equal(rect_depth, depth_u16), f"Depth shifted: {rect_depth.tolist()}"
+
+    mono_u8 = np.arange(1, 17, dtype=np.uint8).reshape(4, 4)
+    assert np.array_equal(undist.undistort(mono_u8), mono_u8)
+
+    rgb_u8 = np.stack([mono_u8, mono_u8 + 16, mono_u8 + 32], axis=-1)
+    assert np.array_equal(undist.undistort(rgb_u8), rgb_u8)
+
+
+@pytest.mark.parametrize(
+    ("status", "reason"),
+    [
+        ("rejected", "upstream_crc_error"),
+        ("unpaired", "rgb_depth_sync_gap_80ms"),
+        ("low_confidence", "low_exposure_warning"),
+        ("stale", "sensor_frame_stale"),
+        ("missing", "upstream_dropped_roi"),
+        ("rejected", ""),
+    ],
+)
+def test_o03_preserves_upstream_degraded_validity_on_both_ports(status: str, reason: str) -> None:
+    import pyarrow as pa
+
+    from dora_image_undistort._common import (
+        VALIDITY_ERROR_CODES,
+        HeaderBuilder,
+        encode_image,
+        validate_header,
+    )
+    from dora_image_undistort.main import process_depth_event, process_image_event
+
+    cfg = UndistortConfig.from_dict(
+        {
+            "camera_model": "pinhole",
+            "width": 8,
+            "height": 6,
+            "camera_matrix": [[20.0, 0.0, 4.0], [0.0, 20.0, 3.0], [0.0, 0.0, 1.0]],
+            "distortion_coeffs": [0.0, 0.0, 0.0, 0.0, 0.0],
+        }
+    )
+    undist = CameraUndistorter(cfg)
+    hb = HeaderBuilder(source="o03_image_undistort", default_frame_id="camera_color_optical_frame")
+    intr_meta = undist.output_intrinsics_metadata()
+
+    img = np.full((6, 8, 3), 120, dtype=np.uint8)
+    in_meta_img = {
+        "stamp_ns": 1_763_600_000_000_000_000,
+        "frame_id": "camera_color_optical_frame",
+        "width": 8,
+        "height": 6,
+        "encoding": "bgr8",
+        "validity": status,
+        "reason": reason,
+        "task_id": "trace_110",
+    }
+    img_payload, img_meta, img_val, img_rsn = process_image_event(
+        encode_image(img, "bgr8"), in_meta_img, undist, hb, intr_meta
+    )
+    assert len(img_payload) == 6 * 8 * 3
+    assert img_val == status and img_meta["validity"] == status
+    assert img_meta["error_code"] == VALIDITY_ERROR_CODES[status]
+    assert img_meta["task_id"] == "trace_110"
+    assert validate_header(img_meta) == []
+    if reason:
+        assert img_rsn == reason and img_meta["reason"] == reason
+    else:
+        assert img_meta["reason"] == f"upstream_image_{status}"
+
+    depth = np.full((6, 8), 2000, dtype=np.uint16)
+    in_meta_depth = {
+        "stamp_ns": 1_763_600_000_000_000_000,
+        "frame_id": "camera_depth_optical_frame",
+        "encoding": "mono16",
+        "validity": status,
+        "reason": reason,
+        "task_id": "trace_110",
+    }
+    depth_payload, depth_meta, depth_val, depth_rsn = process_depth_event(
+        pa.array(depth.ravel(), type=pa.uint16()), in_meta_depth, undist, hb, intr_meta
+    )
+    assert len(depth_payload) == 6 * 8
+    assert depth_val == status and depth_meta["validity"] == status
+    assert depth_meta["error_code"] == VALIDITY_ERROR_CODES[status]
+    assert depth_meta["task_id"] == "trace_110"
+    assert validate_header(depth_meta) == []
+    if reason:
+        assert depth_rsn == reason and depth_meta["reason"] == reason
+    else:
+        assert depth_meta["reason"] == f"upstream_depth_{status}"
+
+
+@pytest.mark.parametrize(
+    ("model", "dist", "opt_new_k"),
+    [
+        ("pinhole", [-0.2, 0.06, 0.001, -0.001, 0.0], False),
+        ("pinhole", [-0.2, 0.06, 0.001, -0.001, 0.0], True),
+        ("fisheye", [-0.05, 0.01, -0.002, 0.001], False),
+        ("fisheye", [-0.05, 0.01, -0.002, 0.001], True),
+    ],
+)
+def test_o03_output_intrinsics_metadata_describes_rectified_pinhole_and_roundtrips(
+    model: str, dist: list[float], opt_new_k: bool
+) -> None:
+    cfg = UndistortConfig.from_dict(
+        {
+            "camera_model": model,
+            "width": 64,
+            "height": 48,
+            "camera_matrix": [[55.0, 0.0, 32.0], [0.0, 55.0, 24.0], [0.0, 0.0, 1.0]],
+            "distortion_coeffs": dist,
+            "use_optimal_new_camera_matrix": opt_new_k,
+            "alpha": 0.25,
+        }
+    )
+    undist = CameraUndistorter(cfg)
+    meta = undist.output_intrinsics_metadata()
+
+    # Rectified output is always an undistorted perspective (pinhole) projection
+    assert meta["camera_model"] == "pinhole"
+    assert meta["input_camera_model"] == model
+    assert meta["distortion_coeffs"] == [0.0, 0.0, 0.0, 0.0, 0.0]
+
+    # Round-trip emitted metadata back into UndistortConfig and confirm identity on rectified data
+    rt_cfg = UndistortConfig.from_dict(
+        {**meta, "width": cfg.width, "height": cfg.height, "interpolation": "nearest"}
+    )
+    rt_undist = CameraUndistorter(rt_cfg)
+    assert np.allclose(rt_undist.new_camera_matrix, undist.new_camera_matrix)
+
+    sample = _make_checkerboard(64, 48, sq=8)
+    assert np.array_equal(rt_undist.undistort(sample), sample)
+    depth_u16 = np.arange(64 * 48, dtype=np.uint16).reshape(48, 64)
+    assert np.array_equal(rt_undist.undistort_depth(depth_u16), depth_u16)

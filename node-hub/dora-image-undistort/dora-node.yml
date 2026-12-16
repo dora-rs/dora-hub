@@ -27,15 +27,16 @@ outputs:
   image:
     description: >-
       Undistorted uint8 Arrow array (rgb8/bgr8/mono8) carrying SOW 4.2 7-field
-      header plus declared output intrinsics (camera_model, camera_matrix,
-      focal, principal_point, distortion_coeffs) and primitive=image.
+      header plus declared rectified pinhole intrinsics (camera_model=pinhole,
+      input_camera_model, camera_matrix, focal, principal_point,
+      distortion_coeffs) and primitive=image.
   depth:
     description: Optional nearest-neighbor undistorted depth frame carrying declared output intrinsics.
 env:
   CONFIG_PATH:
     type: string
-    default: "config.yaml"
-    description: Path to camera calibration YAML configuration.
+    default: ""
+    description: Optional path to camera calibration YAML (defaults to packaged dora_image_undistort/config.yaml).
   METRICS_OUT:
     type: string
     default: ""

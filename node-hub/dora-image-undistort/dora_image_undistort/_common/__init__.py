@@ -1,6 +1,10 @@
 """Shared common library for SOW 2026 v1.6 Work Package N7 operators."""
 
-from dora_image_undistort._common.config import load_yaml_config, normalize_camera_intrinsics_config
+from dora_image_undistort._common.config import (
+    load_package_yaml_config,
+    load_yaml_config,
+    normalize_camera_intrinsics_config,
+)
 from dora_image_undistort._common.frames import FRAME_DICTIONARY, SI_UNITS, is_known_frame
 from dora_image_undistort._common.header import (
     PASSTHROUGH_TRACE_FIELDS,
@@ -11,6 +15,7 @@ from dora_image_undistort._common.header import (
     extract_header_dict,
     extract_stamp_ns,
     is_frame_stale,
+    resolve_propagated_validity,
     sanitize_metadata,
     validate_header,
 )
@@ -84,8 +89,10 @@ __all__ = [
     "extract_stamp_ns",
     "is_frame_stale",
     "is_known_frame",
+    "load_package_yaml_config",
     "load_yaml_config",
     "normalize_camera_intrinsics_config",
+    "resolve_propagated_validity",
     "sanitize_metadata",
     "validate_header",
 ]

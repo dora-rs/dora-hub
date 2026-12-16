@@ -59,6 +59,21 @@ def is_frame_stale(stamp_ns: int, reference_ns: int, max_stale_ms: float) -> tup
     return age_ms > float(max_stale_ms), age_ms
 
 
+def resolve_propagated_validity(
+    in_meta: dict[str, Any] | None,
+    *,
+    default_reason_prefix: str = "upstream",
+) -> tuple[str, str]:
+    """Preserve any recognized upstream degraded validity and reason when local processing succeeds."""
+    if not in_meta:
+        return "ok", ""
+    up_val = str(in_meta.get("validity") or "ok").strip()
+    if up_val != "ok" and up_val in VALIDITY_VALUES:
+        up_reason = str(in_meta.get("reason") or "").strip()
+        return up_val, up_reason or f"{default_reason_prefix}_{up_val}"
+    return "ok", ""
+
+
 def extract_header_dict(meta: dict[str, Any]) -> dict[str, Any]:
     """Extract all 7 SOW Table 6 header fields plus key middleware diagnostics."""
     out: dict[str, Any] = {field: meta.get(field) for field in REQUIRED_HEADER_FIELDS}

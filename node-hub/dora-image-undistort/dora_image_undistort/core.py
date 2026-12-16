@@ -117,9 +117,15 @@ class CameraUndistorter:
     def __init__(self, config: UndistortConfig) -> None:
         self.config = config
         self._interp_flag = INTERP_MAP[config.interpolation]
-        self.new_camera_matrix, self._map1, self._map2 = self._build_maps()
+        (
+            self.new_camera_matrix,
+            self._map1,
+            self._map2,
+            self._map1_nn,
+            self._map2_nn,
+        ) = self._build_maps()
 
-    def _build_maps(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    def _build_maps(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         cfg = self.config
         size = (cfg.width, cfg.height)
         eye = np.eye(3, dtype=np.float64)
@@ -131,28 +137,36 @@ class CameraUndistorter:
                 )
             else:
                 new_k = cfg.camera_matrix.copy()
-            map1, map2 = cv2.initUndistortRectifyMap(
-                cfg.camera_matrix, cfg.distortion_coeffs, eye, new_k, size, cv2.CV_16SC2
-            )
-            return new_k, map1, map2
-
-        # Fisheye model (equidistant)
-        if cfg.use_optimal_new_camera_matrix:
-            new_k = cv2.fisheye.estimateNewCameraMatrixForUndistortRectify(
-                cfg.camera_matrix, cfg.distortion_coeffs, size, eye, balance=cfg.alpha
+            map1_f32, map2_f32 = cv2.initUndistortRectifyMap(
+                cfg.camera_matrix, cfg.distortion_coeffs, eye, new_k, size, cv2.CV_32FC1
             )
         else:
-            new_k = cfg.camera_matrix.copy()
-        map1, map2 = cv2.fisheye.initUndistortRectifyMap(
-            cfg.camera_matrix, cfg.distortion_coeffs, eye, new_k, size, cv2.CV_16SC2
+            # Fisheye model (equidistant) -> perspective rectified projection
+            if cfg.use_optimal_new_camera_matrix:
+                new_k = cv2.fisheye.estimateNewCameraMatrixForUndistortRectify(
+                    cfg.camera_matrix, cfg.distortion_coeffs, size, eye, balance=cfg.alpha
+                )
+            else:
+                new_k = cfg.camera_matrix.copy()
+            map1_f32, map2_f32 = cv2.fisheye.initUndistortRectifyMap(
+                cfg.camera_matrix, cfg.distortion_coeffs, eye, new_k, size, cv2.CV_32FC1
+            )
+
+        # Build dedicated fixed-point maps: bilinear/cubic/lanczos vs nearest-neighbor.
+        # On OpenCV 4.10+, passing a bilinear CV_16SC2 map to INTER_NEAREST introduces a
+        # 1-pixel spatial shift; convertMaps(..., nninterpolation=True) preserves exact identity.
+        map1_interp, map2_interp = cv2.convertMaps(
+            map1_f32, map2_f32, cv2.CV_16SC2, nninterpolation=False
         )
-        return new_k, map1, map2
+        map1_nn, map2_nn = cv2.convertMaps(map1_f32, map2_f32, cv2.CV_16SC2, nninterpolation=True)
+        return new_k, map1_interp, map2_interp, map1_nn, map2_nn
 
     def output_intrinsics_metadata(self) -> dict[str, Any]:
-        """Return declared output intrinsics metadata after undistortion."""
+        """Return declared output intrinsics for the rectified perspective projection."""
         k = self.new_camera_matrix
         return {
-            "camera_model": self.config.camera_model,
+            "camera_model": "pinhole",
+            "input_camera_model": self.config.camera_model,
             "camera_matrix": [float(v) for v in k.ravel()],
             "focal": [float(k[0, 0]), float(k[1, 1])],
             "focal_length": [float(k[0, 0]), float(k[1, 1])],
@@ -170,10 +184,12 @@ class CameraUndistorter:
                 f"Resolution mismatch: input is {w}x{h}, configured calibration is "
                 f"{self.config.width}x{self.config.height}"
             )
+        if self._interp_flag == cv2.INTER_NEAREST:
+            return cv2.remap(image, self._map1_nn, self._map2_nn, interpolation=cv2.INTER_NEAREST)
         return cv2.remap(image, self._map1, self._map2, interpolation=self._interp_flag)
 
     def undistort_depth(self, depth: np.ndarray) -> np.ndarray:
-        """Apply precomputed remap table to a 2D depth map using INTER_NEAREST.
+        """Apply dedicated nearest-neighbor remap table to a 2D depth map.
 
         Nearest-neighbor interpolation prevents phantom flying pixels along depth
         discontinuities, and borderValue=0 marks out-of-FOV pixels as invalid.
@@ -188,8 +204,8 @@ class CameraUndistorter:
             )
         return cv2.remap(
             depth,
-            self._map1,
-            self._map2,
+            self._map1_nn,
+            self._map2_nn,
             interpolation=cv2.INTER_NEAREST,
             borderMode=cv2.BORDER_CONSTANT,
             borderValue=0,

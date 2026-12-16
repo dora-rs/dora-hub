@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.resources
 import os
 from pathlib import Path
 from typing import Any
@@ -22,6 +23,31 @@ def load_yaml_config(
     if not isinstance(data, dict):
         raise TypeError(f"Expected mapping in YAML config {cfg_path}, got {type(data).__name__}")
     return data, cfg_path
+
+
+def load_package_yaml_config(
+    package: str,
+    resource: str = "config.yaml",
+    env_var: str = "CONFIG_PATH",
+) -> tuple[dict[str, Any], str]:
+    """Load YAML config from env_var if set, otherwise from a packaged resource.
+
+    Works identically in source checkouts, editable installs, and clean wheel
+    installs run from outside the source tree.
+    """
+    override = os.getenv(env_var, "").strip()
+    if override:
+        data, cfg_path = load_yaml_config(Path(override), env_var=env_var)
+        return data, str(cfg_path)
+    res = importlib.resources.files(package).joinpath(resource)
+    if not res.is_file():
+        raise FileNotFoundError(f"Packaged default configuration not found: {package}/{resource}")
+    data = yaml.safe_load(res.read_text(encoding="utf-8")) or {}
+    if not isinstance(data, dict):
+        raise TypeError(
+            f"Expected mapping in YAML config {package}/{resource}, got {type(data).__name__}"
+        )
+    return data, f"package://{package}/{resource}"
 
 
 def normalize_camera_intrinsics_config(
