@@ -1,0 +1,16 @@
+# 真实雷达数据流（参考编排）
+#
+# 与 3 个回放场景（euclidean_cluster_s{1,2,3}.yml）共用同一份节点代码，只是把输入源
+# 换成真实雷达驱动。接入具体机器人时，把 inputs 指到该驱动的点云 topic，并按需追加
+# 下游可视化 / 规划节点（本仓库的 dora-rerun 等需要各自先构建）。
+#
+#   dora run dataflow/euclidean_cluster.yml
+nodes:
+  - id: euclidean_cluster
+    path: ../build/euclidean_cluster_node
+    args: ../config/euclidean_cluster.json
+    inputs:
+      pointcloud: rslidar_driver/pointcloud
+    outputs:
+      - LidarRawObject
+      - clustered_pointcloud

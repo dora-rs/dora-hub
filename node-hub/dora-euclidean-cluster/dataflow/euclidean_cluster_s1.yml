@@ -1,0 +1,32 @@
+# 场景 1：单目标近距离（tests/scenarios/scenario_01_single_near.pcd）
+#
+# 雷达离线回放（PCD 文件）→ 极坐标栅格聚类 → 目标 JSON 落盘。
+# 一条命令跑通并把结果写到 dataflow/sink_output/s1/objects.jsonl：
+#
+#   dora run dataflow/euclidean_cluster_s1.yml
+#
+# object_sink 会在数据流结束时按下面 args 里的期望值自检并打印 RESULT: PASS|FAIL。
+nodes:
+  - id: lidar_replay
+    path: ../build/pointcloud_replay
+    # <点云文件> [rate_hz] [loops]
+    args: ../tests/scenarios/scenario_01_single_near.pcd 10 3
+    outputs:
+      - pointcloud
+
+  - id: euclidean_cluster
+    path: ../build/euclidean_cluster_node
+    args: ../config/euclidean_cluster.json
+    inputs:
+      pointcloud: lidar_replay/pointcloud
+    outputs:
+      - LidarRawObject
+      - clustered_pointcloud
+
+  - id: object_sink
+    path: ../build/object_sink
+    # <输出目录> --expect-frames N --expect-objects-per-frame N --expect-cloud-frames N --expect-points N
+    args: sink_output/s1 --expect-frames 3 --expect-objects-per-frame 1 --expect-cloud-frames 3 --expect-points 231
+    inputs:
+      LidarRawObject: euclidean_cluster/LidarRawObject
+      clustered_pointcloud: euclidean_cluster/clustered_pointcloud

@@ -1,0 +1,15 @@
+This node is a CMake/C++17 build and needs the dora C node API
+(include/node_api.h + lib/libdora_node_api_c.a) plus nlohmann_json, which the
+node_hub_test.sh driver (uv/cargo) cannot provision.
+
+Build and test it with its own flow instead:
+
+  cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DDORA_ROOT=<dora-sdk>
+  cmake --build build --parallel
+  ./tests/run_dora.sh          # 3 scenarios + 1 negative, dora-only acceptance
+
+CI coverage lives in .github/workflows/cmake-node-ci.yml: core library + dev unit
+tests (no SDK needed) and `dora validate --node-manifest`. The dora replay
+scenarios still need the SDK, so they run locally.
+
+See README.md ("Build" / "Tests") for how to obtain the SDK.

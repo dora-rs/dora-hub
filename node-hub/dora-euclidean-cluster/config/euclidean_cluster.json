@@ -1,0 +1,9 @@
+{
+  "frame_id": "lidar",
+  "polar_angle_deg": 1.0,
+  "polar_range_size": 0.25,
+  "max_range": 50.0,
+  "max_z_height": 0.7,
+  "min_cluster_points": 11,
+  "max_cluster_points": 0
+}
