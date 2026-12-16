@@ -17,10 +17,10 @@ extern "C" {
 #include "euclidean_cluster/pointcloud_codec.hpp"
 
 // 输出汇与 dora 内验收节点：把 LidarRawObject 逐帧写入 objects.jsonl，
-// 并按命令行期望值检查帧数/每帧目标数/簇点云点数，最后打印 RESULT: PASS|FAIL。
+// 并按命令行期望值检查帧数/每帧目标数/簇点云帧数与每帧点数，最后打印 RESULT: PASS|FAIL。
 //
 // 用法：object_sink <out_dir> [--expect-frames N] [--expect-objects-per-frame N]
-//                       [--expect-points N]
+//                       [--expect-cloud-frames N] [--expect-points N]
 namespace {
 
 constexpr const char* kObjectTopic = "LidarRawObject";
@@ -29,6 +29,7 @@ constexpr const char* kClusterTopic = "clustered_pointcloud";
 struct Expectation {
     long expect_frames{-1};
     long expect_objects_per_frame{-1};
+    long expect_cloud_frames{-1};
     long expect_points{-1};
 };
 
@@ -44,6 +45,8 @@ int main(int argc, char** argv) {
             expectation.expect_frames = value;
         } else if (option == "--expect-objects-per-frame") {
             expectation.expect_objects_per_frame = value;
+        } else if (option == "--expect-cloud-frames") {
+            expectation.expect_cloud_frames = value;
         } else if (option == "--expect-points") {
             expectation.expect_points = value;
         } else {
@@ -69,6 +72,7 @@ int main(int argc, char** argv) {
 
     std::size_t object_frames = 0;
     std::size_t cloud_frames = 0;
+    std::size_t cloud_decode_errors = 0;
     std::size_t object_count_total = 0;
     std::vector<std::size_t> objects_per_frame;
     std::vector<std::size_t> points_per_frame;
@@ -115,6 +119,8 @@ int main(int argc, char** argv) {
                 euclidean_cluster::PointCloudFrame frame;
                 frame.header.frame_id = "lidar";
                 if (!euclidean_cluster::decodeXyzi(data, data_len, frame)) {
+                    // 解码失败不能只记日志：否则「丢一帧云」会被静默放过。
+                    ++cloud_decode_errors;
                     std::cerr << "[object_sink] Invalid clustered point cloud" << std::endl;
                 } else {
                     ++cloud_frames;
@@ -145,6 +151,7 @@ int main(int argc, char** argv) {
 
     std::cout << "[object_sink] object_frames=" << object_frames
               << " cloud_frames=" << cloud_frames
+              << " cloud_decode_errors=" << cloud_decode_errors
               << " objects_total=" << object_count_total << std::endl;
 
     if (expectation.expect_frames >= 0) {
@@ -160,6 +167,13 @@ int main(int argc, char** argv) {
         check(all_match, "objects per frame == " +
                               std::to_string(expectation.expect_objects_per_frame));
     }
+    if (expectation.expect_cloud_frames >= 0) {
+        check(cloud_frames == static_cast<std::size_t>(expectation.expect_cloud_frames),
+              "cloud frames == " + std::to_string(expectation.expect_cloud_frames));
+    }
+    check(cloud_decode_errors == 0,
+          "clustered point cloud frames decoded (" + std::to_string(cloud_decode_errors) +
+              " invalid)");
     if (expectation.expect_points >= 0) {
         bool all_match = !points_per_frame.empty();
         for (const std::size_t count : points_per_frame) {

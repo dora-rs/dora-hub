@@ -25,8 +25,8 @@ nodes:
 
   - id: object_sink
     path: ../build/object_sink
-    # <输出目录> --expect-frames N --expect-objects-per-frame N --expect-points N
-    args: sink_output/s1 --expect-frames 3 --expect-objects-per-frame 1 --expect-points 231
+    # <输出目录> --expect-frames N --expect-objects-per-frame N --expect-cloud-frames N --expect-points N
+    args: sink_output/s1 --expect-frames 3 --expect-objects-per-frame 1 --expect-cloud-frames 3 --expect-points 231
     inputs:
       LidarRawObject: euclidean_cluster/LidarRawObject
       clustered_pointcloud: euclidean_cluster/clustered_pointcloud

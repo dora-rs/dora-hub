@@ -1,5 +1,6 @@
 #include <cmath>
 #include <cstddef>
+#include <stdexcept>
 #include <vector>
 
 #include "euclidean_cluster/polar_grid_cluster.hpp"
@@ -13,6 +14,18 @@ void addBlob(std::vector<PointXYZI>& cloud, float x, float y, float z, std::size
     for (std::size_t i = 0; i < count; ++i) {
         cloud.push_back(PointXYZI{x, y, z, 0.0F});
     }
+}
+
+bool rejectsConfig(const euclidean_cluster::PolarGridConfig& config) {
+    try {
+        const euclidean_cluster::PolarGridClusterer clusterer(config);
+        (void)clusterer;
+    } catch (const std::invalid_argument&) {
+        return true;
+    } catch (...) {
+        return false;
+    }
+    return false;
 }
 
 void testTwoSeparatedBlobs() {
@@ -108,6 +121,21 @@ void testConfigurablePointCounts() {
     }
 }
 
+void testZeroRangeBinsRejected() {
+    // max_range=1、polar_range_size=2 会算出 0 个径向 bin；此前射程内的点会被索引成 -1。
+    euclidean_cluster::PolarGridConfig config;
+    config.max_range = 1.0F;
+    config.polar_range_size = 2.0F;
+    CHECK(rejectsConfig(config));
+}
+
+void testZeroAngleSegmentsRejected() {
+    // 角度步长 720° 超过一个整圆，会算出 0 个角度分段。
+    euclidean_cluster::PolarGridConfig config;
+    config.polar_angle_deg = 720.0F;
+    CHECK(rejectsConfig(config));
+}
+
 void testEmptyCloud() {
     const euclidean_cluster::PolarGridClusterer clusterer;
     const std::vector<PointXYZI> cloud;
@@ -123,6 +151,8 @@ int main() {
     testAngleWrapAround();
     testCustomConfig();
     testConfigurablePointCounts();
+    testZeroRangeBinsRejected();
+    testZeroAngleSegmentsRejected();
     testEmptyCloud();
     return test_support::finish("test_polar_grid_cluster");
 }

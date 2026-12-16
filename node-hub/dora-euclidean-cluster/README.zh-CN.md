@@ -39,6 +39,15 @@
 长度单位为米，时间单位为 Unix epoch 秒，内部主方向单位为弧度。完整契约见
 [`docs/interface.md`](docs/interface.md)。
 
+### 消息边界（#113 / #114）
+
+dora 1.x 节点之间传 Arrow IPC，但本节点两条主题仍按原始字节 / UTF-8 文本收发
+（见 `docs/interface.md` 第 3、5 节），因此 `dora-node.yml` 刻意不写 `type`：1.1/1.2 的
+注册类型表里没有 pointcloud / JSON 类型，自造一个会导致 `dora validate --node-manifest`
+失败。**#113** 引入的 Arrow struct 内存布局与本节点不同，把它的缓冲直接交给本节点会按
+错误 offset 解码；兼容输入或适配器在 **#114** 中协调。本节点不改协议，回放 dataflow 与
+`object_sink` 仍是验收路径。
+
 ## 环境变量（Environment variables）
 
 无。所有阈值来自通过 `args[1]` 传入的 JSON 配置
@@ -75,7 +84,7 @@ nodes:
       - clustered_pointcloud
   - id: object_sink
     path: ../build/object_sink
-    args: sink_output/s2 --expect-frames 3 --expect-objects-per-frame 3 --expect-points 501
+    args: sink_output/s2 --expect-frames 3 --expect-objects-per-frame 3 --expect-cloud-frames 3 --expect-points 501
     inputs:
       LidarRawObject: euclidean_cluster/LidarRawObject
       clustered_pointcloud: euclidean_cluster/clustered_pointcloud
@@ -88,6 +97,7 @@ nodes:
 | `euclidean_cluster_s1.yml` | PCD 回放（单目标，5 m） | 验收场景 1 |
 | `euclidean_cluster_s2.yml` | PCD 回放（6/14/25 m 三个目标） | 验收场景 2 |
 | `euclidean_cluster_s3.yml` | PCD 回放（稀疏目标 + 过滤分支） | 验收场景 3 |
+| `euclidean_cluster_drop_cloud.yml` | PCD 回放，少一帧云 | 负向场景：`object_sink` 必须失败 |
 | `euclidean_cluster.yml` | 真实雷达（接你自己驱动的 `pointcloud`） | 实车数据流 |
 
 在本目录下执行 `dora run`（目前没有 `hub:` 引用——本节点是 CMake 构建，不是
@@ -127,7 +137,9 @@ SDK；缺失时构建失败并打印获取说明。
 验收路径就是 dora 本身——没有离线测试工具。[`tests/run_dora.sh`](tests/run_dora.sh)
 （Windows：[`tests/run_dora.ps1`](tests/run_dora.ps1)）会构建节点、跑 3 个回放 dataflow，
 并检查 `object_sink` 打印了 `RESULT: PASS`，以及
-`dataflow/sink_output/<s>/objects.jsonl` 每帧一行：
+`dataflow/sink_output/<s>/objects.jsonl` 每帧一行；随后再跑
+`euclidean_cluster_drop_cloud.yml`（比 sink 期望少一帧云），要求 sink 在
+`cloud frames` 这一项上报 FAIL：
 
 ```bash
 DORA_ROOT=/path/to/dora-sdk ./tests/run_dora.sh
@@ -138,7 +150,10 @@ DORA_ROOT=/path/to/dora-sdk ./tests/run_dora.sh
 **不**属于验收（默认关闭）。
 
 `.ci-skip` 把本目录排除在 `node_hub_test.sh` 矩阵之外：该驱动只准备 uv/cargo 环境，
-无法提供 dora C SDK。
+无法提供 dora C SDK。本节点的 CI 在
+[`.github/workflows/cmake-node-ci.yml`](../../.github/workflows/cmake-node-ci.yml)：
+构建核心库 + 开发单测（`-DBUILD_DORA_NODE=OFF -DBUILD_DEV_TESTS=ON`）、跑 `ctest`、
+并用 `dora validate --node-manifest` 校验 `dora-node.yml`。
 
 ## 移植说明（Porting notes）
 

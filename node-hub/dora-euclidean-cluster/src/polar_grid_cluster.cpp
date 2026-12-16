@@ -2,6 +2,9 @@
 
 #include <cmath>
 #include <cstdint>
+#include <limits>
+#include <stdexcept>
+#include <string>
 #include <utility>
 
 namespace euclidean_cluster {
@@ -9,6 +12,18 @@ namespace euclidean_cluster {
 namespace {
 // 原始实现：MSegs_ = (2 * M_PI + 0.001) / polar_min_rad_，使用 double 计算。
 constexpr double kPi = 3.14159265358979323846;
+
+// 派生维度先用 double 计算再收窄为 int：零、负数、NaN/Inf 或超出 int 的取值都无法建立
+// 栅格索引（零 bin 会让索引递减到 -1），必须在整数转换前拒绝。
+int checkedDimension(double value, const char* name) {
+    if (!std::isfinite(value) ||
+        value < 1.0 ||
+        value > static_cast<double>(std::numeric_limits<int>::max())) {
+        throw std::invalid_argument(std::string("polar grid ") + name +
+                                    " must be a positive integer, got " + std::to_string(value));
+    }
+    return static_cast<int>(value);
+}
 
 float azimuth(const PointXYZI& point) {
     float beta = std::atan2(point.y, point.x);
@@ -30,8 +45,22 @@ float planarRange(const PointXYZI& point) {
 PolarGridClusterer::PolarGridClusterer(PolarGridConfig config) : config_(config) {
     polar_min_rad_ =
         static_cast<float>((config_.polar_angle_deg / 180.0) * kPi);
-    angle_segments_ = static_cast<int>((2.0 * kPi + 0.001) / polar_min_rad_);
-    range_bins_ = static_cast<int>((config_.max_range + 0.001) / config_.polar_range_size);
+    angle_segments_ = checkedDimension(
+        (2.0 * kPi + 0.001) / static_cast<double>(polar_min_rad_), "angle segment count");
+    range_bins_ = checkedDimension(
+        (static_cast<double>(config_.max_range) + 0.001) /
+            static_cast<double>(config_.polar_range_size),
+        "range bin count");
+
+    // 分配前确认 cell 总数可表示且可分配；两个维度此时都至少为 1。
+    const std::size_t segment_count = static_cast<std::size_t>(angle_segments_);
+    const std::size_t range_bins = static_cast<std::size_t>(range_bins_);
+    const std::size_t max_cells = std::vector<std::vector<PointXYZI>>().max_size();
+    if (range_bins > max_cells / segment_count) {
+        throw std::invalid_argument("polar grid cell count " + std::to_string(range_bins) + " x " +
+                                    std::to_string(segment_count) + " is not allocatable");
+    }
+    cell_count_ = range_bins * segment_count;
 }
 
 std::vector<std::vector<PointXYZI>> PolarGridClusterer::cluster(
@@ -42,7 +71,7 @@ std::vector<std::vector<PointXYZI>> PolarGridClusterer::cluster(
     }
 
     const int segment_count = angle_segments_;
-    const std::size_t cell_count = static_cast<std::size_t>(range_bins_) * segment_count;
+    const std::size_t cell_count = cell_count_;
     std::vector<std::vector<PointXYZI>> cells(cell_count);
 
     // 对应原始 genPolarGrowthGrid()。

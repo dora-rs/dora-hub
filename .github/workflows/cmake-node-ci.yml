@@ -1,0 +1,63 @@
+name: cmake-nodes
+
+# CMake/C++ nodes are outside the uv/cargo matrix in node-hub-ci-cd.yml (they carry a
+# `.ci-skip` marker because node_hub_test.sh cannot provision their toolchain). This
+# workflow is their CI: build the core library plus the developer unit tests without
+# the dora C SDK (`-DBUILD_DORA_NODE=OFF -DBUILD_DEV_TESTS=ON`), run them, and validate
+# the node manifest with the dora CLI.
+#
+# Add a job (or a matrix entry) here when another CMake node lands.
+
+on:
+  pull_request:
+    paths:
+      - "node-hub/dora-euclidean-cluster/**"
+      - ".github/workflows/cmake-node-ci.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "node-hub/dora-euclidean-cluster/**"
+      - ".github/workflows/cmake-node-ci.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dora-euclidean-cluster:
+    name: "dora-euclidean-cluster"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: node-hub/dora-euclidean-cluster
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build g++
+
+      - name: Configure core library and dev tests
+        # No dora SDK needed: the node targets stay off, the core tests do not link dora.
+        run: >
+          cmake -S . -B build_dev -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DBUILD_DORA_NODE=OFF
+          -DBUILD_DEV_TESTS=ON
+
+      - name: Build
+        run: cmake --build build_dev --parallel
+
+      - name: Run unit tests
+        run: ctest --test-dir build_dev --output-on-failure
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate node manifest
+        run: |
+          pip install --quiet dora-rs-cli==1.2.0
+          dora validate --node-manifest dora-node.yml

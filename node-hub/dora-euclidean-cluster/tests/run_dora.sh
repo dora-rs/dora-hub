@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# dora-euclidean-cluster：唯一验收路径 —— 在 dora 上跑 3 组离线雷达回放场景。
+# dora-euclidean-cluster：唯一验收路径 —— 在 dora 上跑 3 组离线雷达回放场景，
+# 外加 1 个负向场景（少回放一帧点云，sink 必须失败）。
 #
 # 依赖：
 #   - dora CLI（dora-rs-cli，`dora --version` 可用）
@@ -64,11 +65,26 @@ for scenario in s1 s2 s3; do
     results+=("${scenario}: PASS (${frames} 帧)")
 done
 
+# 负向场景：回放少一帧云，object_sink 的 cloud_frames 校验必须让数据流失败。
+drop_dataflow="dataflow/euclidean_cluster_drop_cloud.yml"
+drop_log="$log_dir/drop_cloud.log"
+echo "==> dora run $drop_dataflow（负向：期望 sink 失败）"
+# 该数据流按设计失败，dora run 可能返回非 0，这里只看 sink 的结论。
+"$dora_bin" run "$drop_dataflow" > "$drop_log" 2>&1 || true
+if grep -q "RESULT: FAIL" "$drop_log" && grep -q "FAIL cloud frames == 3" "$drop_log"; then
+    echo "PASS drop-cloud: sink 正确检出丢帧"
+    results+=("drop-cloud: PASS (sink 检出丢帧)")
+else
+    echo "FAIL drop-cloud: sink 未按预期失败（$drop_log）"
+    failures=$((failures + 1))
+    results+=("drop-cloud: FAIL (未检出丢帧)")
+fi
+
 echo
 echo "==== 结果汇总 ===="
 printf '%s\n' "${results[@]}"
 echo "日志：$log_dir/"
-echo "输出：$sink_root/<s1|s2|s3>/objects.jsonl"
+echo "输出：$sink_root/<s1|s2|s3|drop_cloud>/objects.jsonl"
 
 if [ "$failures" -ne 0 ]; then
     echo "FAILED: ${failures} 个场景未通过"

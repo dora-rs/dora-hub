@@ -43,6 +43,16 @@ Coordinates and units follow the input frame (`lidar`: x forward, y left, z up);
 does no transforms. Lengths are meters, time is Unix epoch seconds, the internal heading
 is radians. See [`docs/interface.md`](docs/interface.md) for the full contract.
 
+### Message boundary (#113 / #114)
+
+dora 1.x moves Arrow IPC between nodes, but both payloads here stay raw bytes / UTF-8 text
+(see `docs/interface.md` §3 and §5), so `dora-node.yml` deliberately omits `type`: dora
+1.1/1.2 have no registered pointcloud or JSON type, and an invented one fails
+`dora validate --node-manifest`. The Arrow struct introduced in #113 has a different memory
+layout, so handing its buffers straight to this node would decode at the wrong offsets — a
+compatible input or adapter is tracked in #114. This node does not change its wire format;
+the replay dataflows and `object_sink` remain the acceptance path.
+
 ## Environment variables
 
 None. All thresholds come from the JSON config passed as `args[1]`
@@ -79,7 +89,7 @@ nodes:
       - clustered_pointcloud
   - id: object_sink
     path: ../build/object_sink
-    args: sink_output/s2 --expect-frames 3 --expect-objects-per-frame 3 --expect-points 501
+    args: sink_output/s2 --expect-frames 3 --expect-objects-per-frame 3 --expect-cloud-frames 3 --expect-points 501
     inputs:
       LidarRawObject: euclidean_cluster/LidarRawObject
       clustered_pointcloud: euclidean_cluster/clustered_pointcloud
@@ -92,6 +102,7 @@ Ready-to-run dataflows live in [`dataflow/`](dataflow):
 | `euclidean_cluster_s1.yml` | PCD replay (single target, 5 m) | acceptance scenario 1 |
 | `euclidean_cluster_s2.yml` | PCD replay (3 targets at 6/14/25 m) | acceptance scenario 2 |
 | `euclidean_cluster_s3.yml` | PCD replay (sparse target + filtered branches) | acceptance scenario 3 |
+| `euclidean_cluster_drop_cloud.yml` | PCD replay with one cloud frame missing | negative scenario: `object_sink` must fail |
 | `euclidean_cluster.yml` | real radar (wire your driver's `pointcloud`) | on-robot dataflow |
 
 `dora run` from this directory (there is no `hub:` reference yet — the node is a CMake
@@ -131,7 +142,9 @@ elsewhere; the build fails with instructions when it is missing.
 The acceptance path is dora itself — no offline harness. [`tests/run_dora.sh`](tests/run_dora.sh)
 (Windows: [`tests/run_dora.ps1`](tests/run_dora.ps1)) builds the node, runs the three
 replay dataflows and checks that `object_sink` printed `RESULT: PASS` and that
-`dataflow/sink_output/<s>/objects.jsonl` has one line per frame:
+`dataflow/sink_output/<s>/objects.jsonl` has one line per frame. It then runs
+`euclidean_cluster_drop_cloud.yml`, which replays one cloud frame less than the sink
+expects, and requires the sink to fail on `cloud frames`:
 
 ```bash
 DORA_ROOT=/path/to/dora-sdk ./tests/run_dora.sh
@@ -141,8 +154,11 @@ Scenario data, expected values and the recorded run are in [`tests/`](tests/READ
 `-DBUILD_DEV_TESTS=ON` additionally builds the core-library unit tests under `unit-tests/`;
 they are a developer convenience and **not** part of acceptance (default off).
 
-`.ci-skip` marks this directory as out of the `node_hub_test.sh` matrix: the driver only
-provisions uv/cargo environments and cannot supply the dora C SDK.
+`.ci-skip` keeps this directory out of the `node_hub_test.sh` matrix: the driver only
+provisions uv/cargo environments and cannot supply the dora C SDK. CI for this node lives
+in [`.github/workflows/cmake-node-ci.yml`](../../.github/workflows/cmake-node-ci.yml), which
+builds the core plus dev tests (`-DBUILD_DORA_NODE=OFF -DBUILD_DEV_TESTS=ON`), runs
+`ctest`, and validates `dora-node.yml` with `dora validate --node-manifest`.
 
 ## Porting notes
 

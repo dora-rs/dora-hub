@@ -108,7 +108,26 @@ offset 12  : point_count × 16 B   // 每个点 4 × float32
   当前点云格式没有 seq，因此使用 `timestamp`（秒）。
 - 无簇时节点不发布该主题；下游需容忍缺帧。
 
-## 5. 版本策略
+## 5. 与 dora Arrow 消息的边界（#113 / #114）
+
+dora 1.x 节点之间传的是 Arrow IPC。本节点的 `pointcloud` / `clustered_pointcloud` 按第 3 节的
+原始字节收发，`LidarRawObject` 按第 4 节的 UTF-8 JSON 文本收发，都不使用 Arrow struct。
+因此 `dora-node.yml` 里刻意不写 `type`：1.1 / 1.2 的注册类型表里没有 pointcloud / JSON 类型，
+写了会直接导致 manifest 校验失败（`dora validate --node-manifest` 会报 unknown type）。
+代价是 dora 无法在拓扑层面校验两端格式，这个约定只存在于本文档与 dataflow 的命名里。
+
+#113 引入的 `XyziFrame` 是 Arrow struct（列式、带 schema），其内存布局与第 3 节的
+「12 字节帧头 + 每点 16 字节」不是同一份字节：把 Arrow 缓冲直接交给本节点会按错误的 offset 解码。
+因此：
+
+- 要消费 #113 产出的数据，需要一个适配节点把 Arrow struct 转成第 3 节的原始帧，
+  或把本节点的输入改成直接读取 Arrow；
+- 该适配不在本节点范围内，已在 **#114** 中协调（本节点不改协议，只在此记录边界）。
+
+跨节点的兼容性以 dataflow + `object_sink` 的验收为准；`pointcloud_codec` 自身的编解码往返
+由 `unit-tests/test_pointcloud_codec` 覆盖。
+
+## 6. 版本策略
 
 - 点云格式或 JSON 字段发生不兼容变化时，递增 `version` 并在 README 记录；
 - 仅新增可选字段时保持主版本不变；

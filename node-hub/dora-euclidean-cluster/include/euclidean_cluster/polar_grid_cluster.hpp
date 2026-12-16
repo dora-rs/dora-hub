@@ -42,6 +42,7 @@ private:
     float polar_min_rad_{0.0F};
     int angle_segments_{0};
     int range_bins_{0};
+    std::size_t cell_count_{0};
 };
 
 }  // namespace euclidean_cluster

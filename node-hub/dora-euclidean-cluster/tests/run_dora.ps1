@@ -1,4 +1,5 @@
 # dora-euclidean-cluster：在 dora 上跑 3 组离线雷达回放场景（Windows / PowerShell 版）。
+# 另含 1 个负向场景：少回放一帧点云时 object_sink 必须失败。
 #
 # 与 run_dora.sh 等价，供 Windows 环境使用。
 #
@@ -63,11 +64,27 @@ foreach ($scenario in @('s1', 's2', 's3')) {
     $results += "${scenario}: PASS ($frames 帧)"
 }
 
+# 负向场景：回放少一帧云，object_sink 的 cloud_frames 校验必须让数据流失败。
+$dropDataflow = 'dataflow\euclidean_cluster_drop_cloud.yml'
+$dropLog = Join-Path $logDir 'drop_cloud.log'
+Write-Host "==> dora run $dropDataflow（负向：期望 sink 失败）"
+# 该数据流按设计失败，dora run 可能返回非 0，这里只看 sink 的结论。
+& $DoraBin run $dropDataflow *> $dropLog
+$dropText = Get-Content $dropLog -Raw
+if ($dropText -match 'RESULT: FAIL' -and $dropText -match 'FAIL cloud frames == 3') {
+    Write-Host 'PASS drop-cloud: sink 正确检出丢帧'
+    $results += 'drop-cloud: PASS (sink 检出丢帧)'
+} else {
+    Write-Host "FAIL drop-cloud: sink 未按预期失败（$dropLog）"
+    $failures++
+    $results += 'drop-cloud: FAIL (未检出丢帧)'
+}
+
 Write-Host ''
 Write-Host '==== 结果汇总 ===='
 $results | ForEach-Object { Write-Host $_ }
 Write-Host "日志：$logDir"
-Write-Host "输出：$sinkRoot\<s1|s2|s3>\objects.jsonl"
+Write-Host "输出：$sinkRoot\<s1|s2|s3|drop_cloud>\objects.jsonl"
 
 if ($failures -ne 0) {
     Write-Host "FAILED: $failures 个场景未通过"

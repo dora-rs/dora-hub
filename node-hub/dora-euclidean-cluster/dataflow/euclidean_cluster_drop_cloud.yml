@@ -1,0 +1,32 @@
+# 负向场景：丢一帧点云必须被 object_sink 检出（tests/run_dora.sh / .ps1 断言）
+#
+#   dora run dataflow/euclidean_cluster_drop_cloud.yml
+#
+# lidar_replay 只回放 2 帧，而 sink 按正常的 3 帧期望校验 clustered_pointcloud，
+# 因此 sink 必须打印 RESULT: FAIL（失败点仅为 cloud frames），dora run 退出码非 0。
+# 目标帧期望仍是 2，用来证明失败来自「云帧数」这一项而不是目标帧数。
+#
+# 场景 1 的输入与参数与 euclidean_cluster_s1.yml 完全一致，只把 loops 从 3 改成 2。
+nodes:
+  - id: lidar_replay
+    path: ../build/pointcloud_replay
+    # <点云文件> [rate_hz] [loops]：2 帧 = 相对期望丢了一帧云
+    args: ../tests/scenarios/scenario_01_single_near.pcd 10 2
+    outputs:
+      - pointcloud
+
+  - id: euclidean_cluster
+    path: ../build/euclidean_cluster_node
+    args: ../config/euclidean_cluster.json
+    inputs:
+      pointcloud: lidar_replay/pointcloud
+    outputs:
+      - LidarRawObject
+      - clustered_pointcloud
+
+  - id: object_sink
+    path: ../build/object_sink
+    args: sink_output/drop_cloud --expect-frames 2 --expect-objects-per-frame 1 --expect-cloud-frames 3 --expect-points 231
+    inputs:
+      LidarRawObject: euclidean_cluster/LidarRawObject
+      clustered_pointcloud: euclidean_cluster/clustered_pointcloud

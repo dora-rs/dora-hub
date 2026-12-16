@@ -169,8 +169,15 @@ int main(int argc, char** argv) {
     std::cout << "[euclidean_cluster] Ready, schema="
               << euclidean_cluster::kObjectsSchemaVersion << ", frame_id=" << config.frame_id
               << std::endl;
-    EuclideanClusterNode node(dora_context, config);
-    node.run();
+    // 栅格维度在构造时校验，非法配置在这里以可读错误退出而不是 terminate。
+    try {
+        EuclideanClusterNode node(dora_context, config);
+        node.run();
+    } catch (const std::exception& error) {
+        std::cerr << "[euclidean_cluster] " << error.what() << std::endl;
+        free_dora_context(dora_context);
+        return 1;
+    }
     free_dora_context(dora_context);
     return 0;
 }
