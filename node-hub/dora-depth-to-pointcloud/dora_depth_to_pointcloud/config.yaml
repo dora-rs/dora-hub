@@ -1,0 +1,26 @@
+# O-04 Depth Map to Point Cloud Configuration (SI units: meters)
+source: o04_depth_to_pointcloud
+operator_version: "0.1.0"
+frame_id: camera_depth_optical_frame
+
+width: 640
+height: 480
+fx: 600.0
+fy: 600.0
+cx: 320.0
+cy: 240.0
+
+# Scale factor for integer (uint16) depth inputs (RealSense mm -> m = 0.001)
+depth_scale: 0.001
+min_depth: 0.1
+max_depth: 10.0
+stride: 1
+
+# Optional colorization (requires aligned image input)
+with_color: false
+sync_window_ms: 50.0
+max_stale_ms: 500.0
+
+# Output format: "dora_xyz" | "dora_xyzrgb" | "dora_nav_xyzi"
+output_format: dora_xyz
+allow_metadata_intrinsics: false

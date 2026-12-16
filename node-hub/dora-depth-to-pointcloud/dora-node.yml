@@ -1,0 +1,64 @@
+apiVersion: 1
+name: dora-depth-to-pointcloud
+namespace: dora-rs
+description: >-
+  Back-project RGB-D depth images (RealSense uint16 mm or Orbbec float32 m)
+  into metric 3D point clouds in the camera optical frame with explicit
+  invalid-depth filtering and counting (O-04).
+categories: [transform, sensor]
+keywords: [depth, rgbd, pointcloud, realsense, orbbec, o-04]
+runtime: python
+entrypoint: dora-depth-to-pointcloud
+build: pip install .
+dora: ">=1.1.0,<2"
+platforms: [linux-x86_64, linux-aarch64]
+inputs:
+  depth:
+    required: true
+    description: >-
+      Flattened uint16 (mm, dora-pyrealsense) or float32 (m, dora-pyorbbecksdk)
+      depth frame. Falls back to YAML width/height/intrinsics when metadata is absent.
+  image:
+    required: false
+    description: Optional aligned RGB/BGR image when with_color=true.
+outputs:
+  pointcloud:
+    description: >-
+      Metric 3D point cloud in camera optical frame (default flat float32 xyz
+      with primitive=points3d; optional dora_xyzrgb or dora_nav_xyzi). Metadata
+      includes SOW 7-field header plus valid_point_count and invalid_depth_count.
+env:
+  CONFIG_PATH:
+    type: string
+    default: ""
+    description: Optional path to YAML configuration (defaults to packaged dora_depth_to_pointcloud/config.yaml).
+  METRICS_OUT:
+    type: string
+    default: ""
+    description: Optional JSON path to write P50/P95 latency metrics on exit.
+  WITH_COLOR:
+    type: string
+    default: ""
+    description: Optional runtime override enabling aligned RGB colorization (true | false).
+  OUTPUT_FORMAT:
+    type: string
+    default: ""
+    description: Optional runtime override for pointcloud format (dora_xyz | dora_xyzrgb | dora_nav_xyzi).
+  DIAG_INTERVAL_FRAMES:
+    type: string
+    default: "0"
+    description: Optional structured diagnostic heartbeat interval in frames (0 disables).
+  DIAG_LOG_ALERTS:
+    type: string
+    default: "false"
+    description: Emit structured JSON alerts to stderr whenever validity != ok.
+example: |
+  nodes:
+    - id: o04-depth-to-pc
+      path: dora-depth-to-pointcloud
+      inputs:
+        depth: camera/depth
+      outputs:
+        - pointcloud
+      env:
+        CONFIG_PATH: node-hub/dora-depth-to-pointcloud/config.yaml
