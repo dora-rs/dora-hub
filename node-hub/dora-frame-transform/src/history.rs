@@ -186,6 +186,7 @@ impl Graph {
         let route = self.routes.get(h.frame_id()).ok_or("bad_frame")?;
         let t = h.stamp_ns();
         let mut stamp = t;
+        let mut waiting = false;
         let mut q = (h.validity(), h.reason().map(String::from));
         let mut take = |v: &Quality| {
             if q.0 == Validity::Ok && v.0 != Validity::Ok {
@@ -200,14 +201,15 @@ impl Graph {
                 }
             } else if self.cfg.aligned {
                 let samples = &e.history;
-                let Some((&lo, left)) = samples.range(..=t).next_back() else {
-                    return Err(if samples.is_empty() {
-                        "wait"
-                    } else {
-                        "history"
-                    });
+                if samples.is_empty() {
+                    waiting = true;
+                    continue;
+                }
+                let (&lo, left) = samples.range(..=t).next_back().ok_or("history")?;
+                let Some((&hi, right)) = samples.range(t..).next() else {
+                    waiting = true;
+                    continue;
                 };
-                let (&hi, right) = samples.range(t..).next().ok_or("wait")?;
                 if hi - lo > self.cfg.gap_ns {
                     return Err("gap");
                 }
@@ -225,6 +227,9 @@ impl Graph {
                     take(&(Validity::Stale, Some("stale_pose".into())));
                 }
             }
+        }
+        if waiting {
+            return Err("wait");
         }
         let pose = self
             .tree

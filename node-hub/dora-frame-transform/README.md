@@ -96,40 +96,82 @@
 
 ## 构建与运行
 
-准备 Git、本机构建工具链和 rustup，使用 Rust 1.95 或更高版本。本轮验证使用 Rust 1.98.0。节点固定使用 Dora 1.1.0 Rust 接口、Arrow 59，以及 0.1.0 版的位姿树和协议库。示例生成器通过协议库生成 DPT1 帧清单和动态样本，独立校验器负责解码并核对 Arrow 输出。两者均由 Cargo 构建。
+准备 Git、rustup 和 Rust 1.95 或更高版本。节点通过仓库源码分发，Cargo 使用 `Cargo.lock` 中锁定的 Dora 1.1.0、Arrow 59 和 PoseTree 0.1.0。Dora 的变换库、PoseTree 和 DPT1 协议库仍通过固定 Git 修订获取。待 crates.io 提供兼容的发行依赖，并验证 Cargo 打包和发布演练后，可恢复 crate 发布。
 
-### 构建并运行仓库示例
+### 使用官方 Dora CLI
 
-从 `dora-hub` 仓库根目录开始，在同一 Bash 终端执行以下命令。前几步在单独目录构建支持坐标系预检的 Dora 命令行工具。如果 `PATH` 中已有对应版本，可从第一条 `cargo build` 开始。
+安装 [官方 Dora CLI 1.1.0](https://github.com/dora-rs/dora/releases/tag/v1.1.0) 或 [1.2.0](https://github.com/dora-rs/dora/releases/tag/v1.2.0)，让 `dora` 指向所选版本。从 `dora-hub` 仓库根目录构建节点、示例生成器和校验器，然后运行[静态兼容示例](../../examples/dora-frame-transform/dataflow_portable.yml)。
 
 ```bash
-export CLI_ROOT="$(mktemp -d)"
-export DORA_SRC="$CLI_ROOT/dora"
+cargo build --locked --release -p dora-frame-transform
+cargo build --locked --release -p dora-frame-transform --examples
+(
+  cd examples/dora-frame-transform || exit 1
+  dora validate dataflow_portable.yml
+  dora run dataflow_portable.yml
+)
+```
+
+运行其余三个模式时，在示例目录用 Python 3 和 PyYAML（实测 6.0.3）生成同目录的兼容数据流。生成文件保留 `DORA_FRAMES`、`DORA_EXTRINSICS` 和 `TARGET_FRAME`，节点仍按这些变量在运行时加载坐标系字典和外参。官方 CLI 的预检使用通用数据流规则，坐标系声明的预检需使用下面的固定分支。
+
+```bash
+(
+  cd examples/dora-frame-transform || exit 1
+  python3 - <<'PY' || exit 1
+from pathlib import Path
+import yaml
+
+for mode in ("dynamic", "aligned", "wire"):
+    source = Path(f"dataflow_{mode}.yml")
+    flow = yaml.safe_load(source.read_text(encoding="utf-8"))
+    flow.pop("frames", None)
+    for node in flow["nodes"]:
+        node.pop("input_frames", None)
+        node.pop("output_frames", None)
+    output = source.with_stem(f"{source.stem}_portable")
+    output.write_text(yaml.safe_dump(flow, sort_keys=False), encoding="utf-8")
+PY
+  for f in dataflow_{dynamic,aligned,wire}_portable.yml; do
+    dora validate "$f" || exit 1
+    dora run "$f" || exit 1
+  done
+)
+```
+
+### 使用固定分支执行坐标系预检
+
+如需预检坐标系声明，可从仓库根目录在独立路径构建固定修订的 CLI。先完成上节的两条 `cargo build`。
+
+```bash
+CLI_ROOT="$(mktemp -d)"
+DORA_SRC="$CLI_ROOT/dora"
 git clone --filter=blob:none --no-checkout https://github.com/dorarobotics-dev/dora.git "$DORA_SRC"
 git -C "$DORA_SRC" checkout --detach 89d8f7a98ae2d712756ae2f460b901a3b38ecca2
 cargo install --locked --path "$DORA_SRC/binaries/cli" --root "$CLI_ROOT"
-export PATH="$CLI_ROOT/bin:$(dirname "$(rustup which cargo)"):$PATH"
-cargo build --locked --release -p dora-frame-transform
-cargo build --locked --release -p dora-frame-transform --examples
-cargo test --locked -p dora-frame-transform
-dora validate --node-manifest node-hub/dora-frame-transform/dora-node.yml
+"$CLI_ROOT/bin/dora" validate --node-manifest node-hub/dora-frame-transform/dora-node.yml
 (
-  cd examples/dora-frame-transform
+  cd examples/dora-frame-transform || exit 1
   for f in dataflow.yml dataflow_dynamic.yml dataflow_aligned.yml; do
-    dora validate "$f" && dora run "$f" || exit 1
+    "$CLI_ROOT/bin/dora" validate "$f" || exit 1
+    "$CLI_ROOT/bin/dora" run "$f" || exit 1
   done
+)
+```
+
+固定分支的预检会拒绝包含两条动态边的路径。`dataflow_wire.yml` 可以直接运行。
+
+```bash
+(
+  cd examples/dora-frame-transform || exit 1
+  "$CLI_ROOT/bin/dora" run dataflow_wire.yml
 )
 ```
 
 ### 静态数据流接线示例
 
-以下是完整的[静态数据流](../../examples/dora-frame-transform/dataflow.yml)。配置中的相对路径以 `examples/dora-frame-transform/` 为起点。示例使用仓库根目录下的 `target/`，可直接按上节命令运行。
+以下是完整的[静态兼容数据流](../../examples/dora-frame-transform/dataflow_portable.yml)。相对路径以 `examples/dora-frame-transform/` 为起点，示例使用仓库根目录下的 `target/`。
 
 ```yaml
-frames:
-  dictionary: ../../node-hub/dora-frame-transform/tests/fixtures/frames.yml
-  extrinsics: ../../node-hub/dora-frame-transform/tests/fixtures/extrinsics.yml
-
 nodes:
   - id: sample
     path: ../../target/release/examples/ft-sample
@@ -137,7 +179,6 @@ nodes:
     outputs: [cloud]
     output_types:
       cloud: "std/media/v1/PointCloud[fields=xyzi]"
-    output_frames: {cloud: rslidar}
 
   - id: ft
     path: ../../target/release/dora-frame-transform
@@ -148,8 +189,6 @@ nodes:
       cloud: "std/media/v1/PointCloud[fields=xyzi]"
     output_types:
       cloud: "std/media/v1/PointCloud[fields=xyzi]"
-    input_frames: {cloud: any}
-    output_frames: {cloud: "env:TARGET_FRAME", diag: none}
     env:
       TARGET_FRAME: base_link
       DORA_FRAMES: ../../node-hub/dora-frame-transform/tests/fixtures/frames.yml
@@ -178,7 +217,7 @@ nodes:
 )
 ```
 
-此命令只构建节点。运行上面的完整数据流还需要示例生成器和校验器，请使用“构建并运行仓库示例”中的命令。
+运行完整数据流还需要示例生成器和校验器，请使用“使用官方 Dora CLI”中的构建命令。
 
 ### 示例预期结果
 
@@ -190,19 +229,6 @@ nodes:
 | `dataflow_wire.yml` | `map` | 两条动态边的插值权重分别为 1/4 和 1/2，得到 `[0.9128443,1.9961947,0,7]` |
 
 前两个示例分别在 `1000000000` 和 `1040000000` 纳秒发送相同的两个点 `[0,0,0,7]` 和 `[1,-2,0.5,42]`。校验器检查采集头、强度位模式、诊断以及 XYZ 坐标，坐标绝对误差不得超过 `1e-6` 米。两个时间对齐示例将最长等待时间设为 500 毫秒，以容纳启动时各输入的到达时间差。
-
-**双动态边示例需要分开执行预检和运行命令。** 当前固定版本的命令行工具在预检时拒绝包含两条动态边的路径，第一组命令预计返回 1。第二组命令使用相同配置，本轮 Ubuntu 验证中运行成功。
-
-```bash
-(
-  cd examples/dora-frame-transform
-  dora validate dataflow_wire.yml
-)
-(
-  cd examples/dora-frame-transform
-  dora run dataflow_wire.yml
-)
-```
 
 ## 使用限制
 

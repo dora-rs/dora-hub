@@ -634,6 +634,135 @@ fn multi_edge_wire_and_recovery() {
 }
 
 #[test]
+fn multi_edge_history_drop_preserves_queue_slot() {
+    let mut n = Engine::new(
+        settings(
+            "map",
+            false,
+            true,
+            &[
+                ("TIME_MODE", "aligned"),
+                ("WAIT_MS", "5000"),
+                ("QUEUE_FRAMES", "1"),
+                ("DIAG_EVERY", "1"),
+            ],
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    tf(&mut n, manifest());
+    tf(&mut n, batch(&[record("map", "odom", END, 0., 0.)]));
+
+    let dropped = cloud(&mut n, BASE, T);
+    assert_eq!(n.stats.drops.get("history").copied().unwrap_or(0), 1);
+    assert!(n.timeout().is_none());
+    assert_eq!(n.stats.peak, 0);
+    assert_eq!(dropped.len(), 1);
+    assert_eq!(dropped[0].0, "diag");
+
+    assert!(cloud(&mut n, BASE, END).is_empty());
+    assert!(n.timeout().is_some());
+    assert_eq!(n.stats.peak, 1);
+    assert_eq!(n.stats.drops.get("overflow").copied().unwrap_or(0), 0);
+
+    let out = tf(&mut n, batch(&[record("odom", BASE, END, 0., 0.)]));
+    assert_eq!(out.len(), 2);
+    check(&out, &[1., 0., 0., 7.]);
+    assert_eq!(&payload(&out[0].2)[12..], &7_f32.to_le_bytes());
+    let h = &out[0].1;
+    assert_eq!(
+        (h.frame_id(), h.stamp_ns(), h.source(), h.seq()),
+        ("map", END, "sensor", 0)
+    );
+    assert_eq!(out[1].0, "diag");
+    let bytes = out[1].2.as_any().downcast_ref::<UInt8Array>().unwrap();
+    let diag: Value = serde_json::from_slice(bytes.values()).unwrap();
+    assert_eq!(diag["in"], 2);
+    assert_eq!(diag["out"], 1);
+    assert_eq!(diag["drops"]["history"], 1);
+    assert_eq!(diag["drops"]["overflow"].as_u64().unwrap_or(0), 0);
+    assert_eq!(diag["pending"], 0);
+    assert!(n.timeout().is_none());
+}
+
+#[test]
+fn multi_edge_definitive_errors_take_priority_over_wait() {
+    let early = T - 100_000_000;
+    let late = END + 100_000_000;
+    let left = record("odom", BASE, early, 0., 0.);
+    let cases = [
+        ("history", vec![left, record("map", "odom", END, 0., 0.)]),
+        (
+            "gap",
+            vec![
+                left,
+                record("map", "odom", early, 0., 0.),
+                record("map", "odom", late, 0., 0.),
+            ],
+        ),
+    ];
+    for (reason, samples) in cases {
+        let mut n = wired("map");
+        tf(&mut n, batch(&samples));
+        assert!(cloud(&mut n, BASE, T).is_empty());
+        assert_eq!(n.stats.drops.get(reason), Some(&1), "{reason}");
+        assert!(n.timeout().is_none(), "{reason}");
+    }
+
+    let cfg = settings(
+        LASER,
+        false,
+        true,
+        &[
+            ("WAIT_MS", "5000"),
+            ("DORA_EXTRINSICS", "tests/fixtures/partial.yml"),
+        ],
+    )
+    .unwrap();
+    let mut n = Engine::new(cfg).unwrap();
+    tf(&mut n, manifest());
+    assert!(cloud(&mut n, "map", T).is_empty());
+    assert_eq!(n.stats.drops.get("bad_frame"), Some(&1));
+    assert!(n.timeout().is_none());
+}
+
+#[test]
+fn multi_edge_wait_retries_until_ready_or_definitive_failure() {
+    let map_sample = record("map", "odom", END, 0., 0.);
+    let base_sample = record("odom", BASE, END, 0., 0.);
+    for (stamp, history) in [(T, 1), (END, 0)] {
+        let mut n = Engine::new(
+            settings(
+                "map",
+                false,
+                true,
+                &[("WAIT_MS", "5000"), ("QUEUE_BYTES", "40")],
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        tf(&mut n, manifest());
+        assert!(cloud(&mut n, BASE, stamp).is_empty());
+        assert!(n.timeout().is_some());
+        assert!(tf(&mut n, batch(&[map_sample])).is_empty());
+        assert_eq!(n.stats.drops.get("history").copied().unwrap_or(0), history);
+        if history == 1 {
+            assert!(n.timeout().is_none());
+            assert!(cloud(&mut n, BASE, END).is_empty());
+        }
+        assert!(n.timeout().is_some());
+        let out = tf(&mut n, batch(&[base_sample]));
+        assert_eq!(out.len(), 1);
+        check(&out, &[1., 0., 0., 7.]);
+        assert_eq!(out[0].1.stamp_ns(), END);
+        assert!(n.timeout().is_none());
+        assert!(tf(&mut n, batch(&[base_sample])).is_empty());
+        assert_eq!(n.stats.out, 1);
+        assert_eq!(n.stats.drops.len(), history as usize);
+    }
+}
+
+#[test]
 fn dual_port_ownership() {
     let mut n =
         Engine::new(settings("map", true, true, &[("POSE_CHILDREN", BASE)]).unwrap()).unwrap();
