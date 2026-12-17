@@ -1,0 +1,51 @@
+nodes:
+  - id: source
+    path: ../../node-hub/dora-time-align/build/dora-time-align-example
+    args: source three
+    outputs:
+      - cloud
+      - image
+      - imu
+    output_types:
+      cloud: "std/media/v1/PointCloud[fields=xyzi]"
+  - id: align
+    path: ../../node-hub/dora-time-align/build/dora-time-align
+    inputs:
+      cloud:
+        source: source/cloud
+        queue_policy: backpressure
+      image:
+        source: source/image
+        queue_policy: backpressure
+      imu:
+        source: source/imu
+        queue_policy: backpressure
+    outputs:
+      - cloud
+      - image
+      - imu
+      - diag
+    output_types:
+      cloud: "std/media/v1/PointCloud[fields=xyzi]"
+    env:
+      REFERENCE: image
+      MAX_AGE_MS: "1000"
+  - id: check
+    path: ../../node-hub/dora-time-align/build/dora-time-align-example
+    args: check three
+    inputs:
+      cloud:
+        source: align/cloud
+        queue_policy: backpressure
+      image:
+        source: align/image
+        queue_policy: backpressure
+      imu:
+        source: align/imu
+        queue_policy: backpressure
+      diag:
+        source: align/diag
+        queue_policy: backpressure
+      raw_image:
+        source: source/image
+        queue_policy: backpressure
