@@ -1,0 +1,17 @@
+nodes:
+  - id: mocap_source
+    path: mocap_source_node.py
+    outputs: [keypoints]
+  - id: o38_intent_recognition
+    path: dora-intent-recognition
+    inputs:
+      keypoints:
+        source: mocap_source/keypoints
+        queue_size: 64
+    outputs: [intent]
+  - id: planner_sink
+    path: planner_sink_node.py
+    inputs:
+      intent:
+        source: o38_intent_recognition/intent
+        queue_size: 64
