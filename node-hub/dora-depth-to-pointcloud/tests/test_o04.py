@@ -467,3 +467,259 @@ def test_o04_preserves_degraded_color_validity_and_rejects_nonfinite_metadata_in
     assert val_lc == "low_confidence" and rsn_lc == "o03_low_light"
     assert meta_lc["output_format"] == "dora_xyzrgb"
     assert validate_header(meta_lc) == []
+
+
+def test_o04_uint16_arrow_null_preserves_mm_scale_and_masks_null() -> None:
+    from collections import deque
+
+    import pyarrow as pa
+
+    from dora_depth_to_pointcloud._common import (
+        HeaderBuilder,
+        decode_pointcloud_xyz,
+        validate_header,
+    )
+    from dora_depth_to_pointcloud.main import process_depth_event
+
+    cfg = DepthToPointCloudConfig.from_dict(
+        {
+            "width": 2,
+            "height": 2,
+            "fx": 100.0,
+            "fy": 100.0,
+            "cx": 1.0,
+            "cy": 1.0,
+            "depth_scale": 0.001,
+        }
+    )
+    conv = DepthToPointCloudConverter(cfg)
+    hb = HeaderBuilder(
+        source="o04_depth_to_pointcloud", default_frame_id="camera_depth_optical_frame"
+    )
+
+    # uint16 Arrow frame with a null: 1000 must stay 1.0 m (NOT 1000 m), null is masked nonfinite
+    arr = pa.array([1000, None, 2000, 0], type=pa.uint16())
+    payload, meta, val, _ = process_depth_event(
+        arr, {"stamp_ns": 1_000_000_000, "width": 2, "height": 2}, conv, hb, deque()
+    )
+    assert val == "ok" and validate_header(meta) == []
+    assert meta["source_depth_dtype"] == "uint16"
+    assert meta["valid_point_count"] == 2
+    assert meta["nonfinite_count"] == 1
+    assert meta["zero_or_neg_count"] == 1
+    pts, _, _ = decode_pointcloud_xyz(payload, meta)
+    assert pts.shape == (2, 3)
+    assert np.isclose(pts[0, 2], 1.0) and np.isclose(pts[1, 2], 2.0)
+
+
+def test_o04_nonnumeric_metadata_focal_rejected_without_crashing_next_frame() -> None:
+    from collections import deque
+
+    import pyarrow as pa
+
+    from dora_depth_to_pointcloud._common import HeaderBuilder, validate_header
+    from dora_depth_to_pointcloud.main import process_depth_event
+
+    cfg = DepthToPointCloudConfig.from_dict(
+        {
+            "width": 2,
+            "height": 2,
+            "fx": 100.0,
+            "fy": 100.0,
+            "cx": 1.0,
+            "cy": 1.0,
+            "allow_metadata_intrinsics": True,
+        }
+    )
+    conv = DepthToPointCloudConverter(cfg)
+    hb = HeaderBuilder(
+        source="o04_depth_to_pointcloud", default_frame_id="camera_depth_optical_frame"
+    )
+    depth_mm = pa.array([1500, 1500, 1500, 1500], type=pa.uint16())
+
+    # Frame 1: non-numeric focal -> cleanly rejected, node does NOT raise
+    p1, m1, v1, r1 = process_depth_event(
+        depth_mm,
+        {"stamp_ns": 1_000_000_000, "width": 2, "height": 2, "focal": ["bad_num", 100.0]},
+        conv,
+        hb,
+        deque(),
+    )
+    assert v1 == "rejected" and len(p1) == 0 and "invalid_metadata_intrinsics" in r1
+    assert validate_header(m1) == []
+    assert conv.config.fx == 100.0
+
+    # Frame 2: valid metadata-free frame still runs normally using prior calibration
+    p2, m2, v2, _ = process_depth_event(
+        depth_mm, {"stamp_ns": 1_033_000_000, "width": 2, "height": 2}, conv, hb, deque()
+    )
+    assert v2 == "ok" and m2["valid_point_count"] == 4 and len(p2) == 12
+
+
+def test_o04_rejected_or_failed_frame_cannot_pollute_next_frame_calibration() -> None:
+    from collections import deque
+
+    import pyarrow as pa
+
+    from dora_depth_to_pointcloud._common import HeaderBuilder, decode_pointcloud_xyz
+    from dora_depth_to_pointcloud.main import process_depth_event
+
+    cfg = DepthToPointCloudConfig.from_dict(
+        {
+            "width": 2,
+            "height": 2,
+            "fx": 100.0,
+            "fy": 100.0,
+            "cx": 1.0,
+            "cy": 1.0,
+            "allow_metadata_intrinsics": True,
+        }
+    )
+    conv = DepthToPointCloudConverter(cfg)
+    hb = HeaderBuilder(
+        source="o04_depth_to_pointcloud", default_frame_id="camera_depth_optical_frame"
+    )
+    depth_mm = pa.array([2000, 2000, 2000, 2000], type=pa.uint16())
+
+    # Frame 1: rejected upstream frame carrying changed intrinsics fx=500 -> must NOT commit
+    _, m1, v1, _ = process_depth_event(
+        depth_mm,
+        {
+            "stamp_ns": 1_000_000_000,
+            "width": 2,
+            "height": 2,
+            "focal": [500.0, 500.0],
+            "validity": "rejected",
+            "reason": "upstream_bad_calib",
+        },
+        conv,
+        hb,
+        deque(),
+    )
+    assert v1 == "rejected" and m1["reason"] == "upstream_bad_calib"
+    assert conv.config.fx == 100.0
+
+    # Frame 1b: bad depth decode with changed intrinsics fx=400 -> must NOT commit
+    _, _, v1b, _ = process_depth_event(
+        pa.array([2000], type=pa.uint16()),  # size mismatch
+        {"stamp_ns": 1_016_000_000, "width": 2, "height": 2, "focal": [400.0, 400.0]},
+        conv,
+        hb,
+        deque(),
+    )
+    assert v1b == "rejected" and conv.config.fx == 100.0
+
+    # Frame 2: clean metadata-free frame must still project with original fx=100.0:
+    # pixel (v=0, u=0, z=2.0): x = (0 - 1) * 2.0 / 100.0 = -0.02 (NOT -0.004 from fx=500)
+    p2, m2, v2, _ = process_depth_event(
+        depth_mm, {"stamp_ns": 1_033_000_000, "width": 2, "height": 2}, conv, hb, deque()
+    )
+    assert v2 == "ok" and m2["valid_point_count"] == 4
+    pts, _, _ = decode_pointcloud_xyz(p2, m2)
+    assert np.allclose(pts[0], [-0.02, -0.02, 2.0], atol=1e-6)
+
+
+def test_o04_failed_empty_rejected_color_not_replaced_by_older_ok_color() -> None:
+    from collections import deque
+
+    import pyarrow as pa
+
+    from dora_depth_to_pointcloud._common import HeaderBuilder, encode_image, validate_header
+    from dora_depth_to_pointcloud.main import process_depth_event, record_color_event
+
+    cfg = DepthToPointCloudConfig.from_dict(
+        {
+            "width": 2,
+            "height": 2,
+            "fx": 100.0,
+            "fy": 100.0,
+            "cx": 1.0,
+            "cy": 1.0,
+            "with_color": True,
+            "output_format": "dora_xyzrgb",
+            "sync_window_ms": 50.0,
+        }
+    )
+    conv = DepthToPointCloudConverter(cfg)
+    hb = HeaderBuilder(
+        source="o04_depth_to_pointcloud", default_frame_id="camera_depth_optical_frame"
+    )
+    color_buf: deque = deque(maxlen=16)
+
+    # Good color arrives at t=1000 ms (within 50ms sync window of t=1020 ms)
+    good_img = np.full((2, 2, 3), 200, dtype=np.uint8)
+    ok1, _ = record_color_event(
+        encode_image(good_img, "bgr8"),
+        {"stamp_ns": 1_000_000_000, "width": 2, "height": 2, "encoding": "bgr8"},
+        cfg,
+        color_buf,
+    )
+    assert ok1 is True
+
+    # Empty rejected color arrives at t=1020 ms (exact depth timestamp)
+    ok2, err2 = record_color_event(
+        pa.array([], type=pa.uint8()),
+        {"stamp_ns": 1_020_000_000, "validity": "rejected", "reason": "camera_frame_corrupt"},
+        cfg,
+        color_buf,
+    )
+    assert ok2 is False and err2 == "camera_frame_corrupt"
+
+    # Depth at t=1020 ms must match the failed t=1020 ms color (degraded XYZ fallback), NOT t=1000 ms ok color!
+    depth_mm = pa.array([1500, 1500, 1500, 1500], type=pa.uint16())
+    _, meta, val, rsn = process_depth_event(
+        depth_mm,
+        {"stamp_ns": 1_020_000_000, "width": 2, "height": 2},
+        conv,
+        hb,
+        color_buf,
+        last_color_error=err2,
+    )
+    assert val == "rejected" and rsn == "camera_frame_corrupt"
+    assert meta["output_format"] == "dora_xyz"
+    assert meta["valid_point_count"] == 4
+    assert validate_header(meta) == []
+
+
+def test_o04_tiny_positive_float32_underflow_focal_and_overflow_rays_rejected() -> None:
+    # 1e-46 is positive in float64 but rounds to 0.0 in float32
+    with pytest.raises(ValueError, match="float32"):
+        DepthToPointCloudConfig.from_dict(
+            {"width": 4, "height": 4, "fx": 1e-46, "fy": 100.0, "cx": 2.0, "cy": 2.0}
+        )
+    # 1e-45 (float32 subnormal) and 1e-39 overflow normalized ray coordinates to inf in float32
+    for tiny_fx in (1e-45, 1e-39):
+        with pytest.raises(ValueError, match="non-finite"):
+            DepthToPointCloudConfig.from_dict(
+                {"width": 4, "height": 4, "fx": tiny_fx, "fy": 100.0, "cx": 2.0, "cy": 2.0}
+            )
+    # Direct DepthToPointCloudConverter guard (bypassing from_dict) also rejects float32 underflow/overflow
+    with pytest.raises(ValueError, match="float32"):
+        DepthToPointCloudConverter(
+            DepthToPointCloudConfig(width=4, height=4, fx=1e-46, fy=100.0, cx=2.0, cy=2.0)
+        )
+    with pytest.raises(ValueError, match="non-finite"):
+        DepthToPointCloudConverter(
+            DepthToPointCloudConfig(width=4, height=4, fx=1e-39, fy=100.0, cx=2.0, cy=2.0)
+        )
+
+    # Also test runtime overflow protection inside convert() (e.g. huge valid ray * large depth -> inf X/Y)
+    cfg_ok = DepthToPointCloudConfig.from_dict(
+        {
+            "width": 2,
+            "height": 2,
+            "fx": 1e-20,
+            "fy": 1e-20,
+            "cx": 0.0,
+            "cy": 0.0,
+            "min_depth": 0.1,
+            "max_depth": 1e25,
+        }
+    )
+    conv = DepthToPointCloudConverter(cfg_ok)
+    # At (v=0, u=0): u_norm=0, v_norm=0 -> (0,0,1e20) is finite; at u=1 or v=1: u_norm=1e20 * z=1e20 -> inf!
+    depth = np.full((2, 2), 1e20, dtype=np.float32)
+    res = conv.convert(depth)
+    assert res.valid_points == 1
+    assert res.nonfinite_count == 3
+    assert bool(np.all(np.isfinite(res.points_xyz)))

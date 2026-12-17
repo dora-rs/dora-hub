@@ -40,13 +40,40 @@ def _find_matching_color_entry(
         val = str(entry[3]) if len(entry) >= 4 else "ok"
         rsn = str(entry[4]) if len(entry) >= 5 else ""
         diff = abs(ts - target_stamp_ns)
-        if diff < best_diff:
+        if diff <= best_diff:
             best_diff = diff
             best_img = img
             best_enc = enc
             best_val = val
             best_rsn = rsn
     return best_img, best_enc, best_diff / 1e6, best_val, best_rsn
+
+
+def record_color_event(
+    value: pa.Array,
+    in_meta: dict[str, Any],
+    cfg: DepthToPointCloudConfig,
+    color_buf: deque[tuple[int, np.ndarray | None, str, str, str]],
+) -> tuple[bool, str]:
+    """Decode and buffer a color frame, or retain a timestamped failure placeholder."""
+    ts = extract_stamp_ns(in_meta)
+    img_val, img_rsn = resolve_propagated_validity(in_meta, default_reason_prefix="upstream_image")
+    try:
+        img, enc = decode_image(
+            value,
+            in_meta,
+            fallback_width=cfg.width,
+            fallback_height=cfg.height,
+        )
+    except Exception as exc:
+        fail_val = (
+            img_val if img_val != "ok" else ("missing" if "Empty" in str(exc) else "rejected")
+        )
+        fail_rsn = img_rsn if img_val != "ok" else f"color_decode_error({exc})"
+        color_buf.append((ts, None, "bgr8", fail_val, fail_rsn))
+        return False, fail_rsn
+    color_buf.append((ts, img, enc, img_val, img_rsn))
+    return True, ""
 
 
 def _find_matching_color(
@@ -81,11 +108,42 @@ def process_depth_event(
     last_color_error: str = "",
 ) -> tuple[pa.Array, dict[str, Any], str, str]:
     """Back-project one depth event to a metric point cloud and preserve upstream validity."""
-    cfg = converter.config
-    converter.update_intrinsics_from_metadata(in_meta)
+    base_cfg = converter.config
     stamp_ns = extract_stamp_ns(in_meta)
-    frame_id = str(in_meta.get("frame_id") or cfg.frame_id)
+    frame_id = str(in_meta.get("frame_id") or base_cfg.frame_id)
 
+    # Stage candidate dynamic intrinsics inside error handler; commit ONLY if this frame is accepted
+    active_converter = converter
+    try:
+        cand = converter.parse_intrinsics_from_metadata(in_meta)
+        if cand is not None:
+            active_converter = converter.build_staged_converter(cand)
+    except ValueError as exc:
+        rsn = f"invalid_metadata_intrinsics: {exc}"
+        out_meta = header_builder.build(
+            stamp_ns=stamp_ns,
+            frame_id=frame_id,
+            validity="rejected",
+            reason=rsn,
+            extra={
+                "primitive": "points3d",
+                "point_fields": "xyz",
+                "units": "m",
+                "valid_point_count": 0,
+                "invalid_depth_count": 0,
+                "total_pixels": 0,
+            },
+            in_meta=in_meta,
+        )
+        empty_arr = encode_pointcloud_xyz(
+            np.empty((0, 3), dtype=np.float32),
+            output_format=base_cfg.output_format,
+            seq=out_meta["header_seq"],
+            stamp_ns=stamp_ns,
+        )
+        return empty_arr, out_meta, "rejected", rsn
+
+    cfg = active_converter.config
     try:
         depth_m, src_dtype = decode_depth(
             value,
@@ -129,7 +187,7 @@ def process_depth_event(
         cand_img, cand_enc, color_gap_ms, c_val, c_rsn = _find_matching_color_entry(
             color_buf, stamp_ns
         )
-        if cand_img is None:
+        if not color_buf:
             color_status = "unpaired"
             color_reason = (
                 f"color_frame_unpaired_fallback_to_xyz; {last_color_error}"
@@ -148,10 +206,10 @@ def process_depth_event(
                 if last_color_error
                 else "color_frame_unpaired_fallback_to_xyz"
             )
-        elif c_val in ("rejected", "stale", "missing"):
-            # Do not colorize with rejected/stale/missing upstream color frames
-            color_status = c_val
-            color_reason = c_rsn or f"upstream_image_{c_val}"
+        elif cand_img is None or c_val in ("rejected", "stale", "missing"):
+            # Matched a failed/empty color placeholder or a rejected/stale/missing upstream image
+            color_status = c_val if c_val != "ok" else "rejected"
+            color_reason = c_rsn or f"upstream_image_{color_status}"
         else:
             color_img = cand_img
             color_enc = cand_enc
@@ -160,7 +218,7 @@ def process_depth_event(
                 color_reason = c_rsn or f"upstream_image_{c_val}"
 
     try:
-        res = converter.convert(depth_m, color_image=color_img, color_encoding=color_enc)
+        res = active_converter.convert(depth_m, color_image=color_img, color_encoding=color_enc)
     except ValueError as exc:
         rsn = f"backproject_error: {exc}"
         out_meta = header_builder.build(
@@ -198,6 +256,10 @@ def process_depth_event(
     else:
         validity = "ok"
         reason = ""
+
+    # Commit staged intrinsics ONLY when depth frame itself succeeded and upstream validity is ok
+    if active_converter is not converter and res.valid_points > 0 and up_val == "ok":
+        converter.commit_staged_converter(active_converter)
 
     eff_fmt = (
         "dora_xyz"
@@ -244,7 +306,7 @@ def main() -> None:
         operator_version=cfg.operator_version,
     )
     tracker = LatencyTracker("O-04", "dora-depth-to-pointcloud", cfg.operator_version)
-    color_buf: deque[tuple[int, np.ndarray, str, str, str]] = deque(maxlen=16)
+    color_buf: deque[tuple[int, np.ndarray | None, str, str, str]] = deque(maxlen=16)
     last_color_error = ""
     metrics_out = os.getenv("METRICS_OUT", "").strip()
 
@@ -264,20 +326,13 @@ def main() -> None:
 
             if ev_id == "image":
                 if cfg.with_color:
-                    try:
-                        img, enc = decode_image(
-                            event["value"],
-                            in_meta,
-                            fallback_width=cfg.width,
-                            fallback_height=cfg.height,
-                        )
-                        img_val, img_rsn = resolve_propagated_validity(
-                            in_meta, default_reason_prefix="upstream_image"
-                        )
-                        color_buf.append((extract_stamp_ns(in_meta), img, enc, img_val, img_rsn))
+                    ok, err_rsn = record_color_event(
+                        event["value"], in_meta, converter.config, color_buf
+                    )
+                    if ok:
                         last_color_error = ""
-                    except Exception as exc:
-                        last_color_error = f"color_decode_error({exc})"
+                    else:
+                        last_color_error = err_rsn
                         tracker.extra_stats["color_decode_errors"] = (
                             int(tracker.extra_stats.get("color_decode_errors", 0)) + 1
                         )

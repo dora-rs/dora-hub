@@ -7,7 +7,7 @@ Y-down, Z-forward) to Open3D create_from_depth_image without requiring Open3D at
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -63,6 +63,19 @@ class DepthToPointCloudConfig:
             raise ValueError("Camera intrinsics and depth parameters must be finite numbers")
         if fx <= 0 or fy <= 0:
             raise ValueError(f"Focal lengths must be positive: fx={fx}, fy={fy}")
+        fx32, fy32 = np.float32(fx), np.float32(fy)
+        if not (np.isfinite(fx32) and fx32 > 0 and np.isfinite(fy32) and fy32 > 0):
+            raise ValueError(
+                f"Focal lengths must remain finite and positive in float32: fx={fx}, fy={fy}"
+            )
+        cx32, cy32 = np.float32(cx), np.float32(cy)
+        with np.errstate(divide="ignore", over="ignore", invalid="ignore"):
+            max_u = max(abs(np.float32(0) - cx32), abs(np.float32(width - 1) - cx32)) / fx32
+            max_v = max(abs(np.float32(0) - cy32), abs(np.float32(height - 1) - cy32)) / fy32
+        if not (np.isfinite(max_u) and np.isfinite(max_v)):
+            raise ValueError(
+                f"Focal lengths produce non-finite float32 normalized rays: fx={fx}, fy={fy}"
+            )
         if depth_scale <= 0:
             raise ValueError(f"depth_scale must be positive, got {depth_scale}")
         if stride < 1 or stride > width or stride > height:
@@ -119,47 +132,128 @@ class DepthToPointCloudConverter:
             config.width, config.height, config.fx, config.fy, config.cx, config.cy, config.stride
         )
 
-    def update_intrinsics_from_metadata(self, meta: dict[str, Any] | None) -> bool:
-        """Optionally update camera intrinsics from metadata and rebuild ray LUT if changed."""
+    def parse_intrinsics_from_metadata(
+        self, meta: dict[str, Any] | None
+    ) -> tuple[float, float, float, float, int, int] | None:
+        """Validate and return candidate (fx, fy, cx, cy, w, h) from metadata without mutating state."""
         if not meta or not self.config.allow_metadata_intrinsics:
-            return False
+            return None
         cfg = self.config
         fx, fy, cx, cy, w, h = cfg.fx, cfg.fy, cfg.cx, cfg.cy, cfg.width, cfg.height
-        k_flat = meta.get("camera_matrix")
-        if isinstance(k_flat, (list, tuple)) and len(k_flat) == 9:
-            cand = (float(k_flat[0]), float(k_flat[4]), float(k_flat[2]), float(k_flat[5]))
-            if all(math.isfinite(v) for v in cand) and cand[0] > 0 and cand[1] > 0:
-                fx, fy, cx, cy = cand
-        else:
-            focal = meta.get("focal") or meta.get("focal_length")
-            pp = meta.get("principal_point")
-            if isinstance(focal, (list, tuple)) and len(focal) >= 2:
-                cfx, cfy = float(focal[0]), float(focal[1])
-                if math.isfinite(cfx) and math.isfinite(cfy) and cfx > 0 and cfy > 0:
-                    fx, fy = cfx, cfy
-            if isinstance(pp, (list, tuple)) and len(pp) >= 2:
-                ccx, ccy = float(pp[0]), float(pp[1])
-                if math.isfinite(ccx) and math.isfinite(ccy):
-                    cx, cy = ccx, ccy
-        mw, mh = meta.get("width"), meta.get("height")
-        if isinstance(mw, int) and mw > 0 and isinstance(mh, int) and mh > 0:
-            w, h = mw, mh
 
-        if (fx, fy, cx, cy, w, h) != (cfg.fx, cfg.fy, cfg.cx, cfg.cy, cfg.width, cfg.height):
-            cfg.fx, cfg.fy, cfg.cx, cfg.cy, cfg.width, cfg.height = fx, fy, cx, cy, w, h
-            self._u_norm, self._v_norm = self._build_ray_lut(w, h, fx, fy, cx, cy, cfg.stride)
-            return True
-        return False
+        if "camera_matrix" in meta and meta["camera_matrix"] is not None:
+            k_flat = meta["camera_matrix"]
+            if not isinstance(k_flat, (list, tuple)) or len(k_flat) != 9:
+                raise ValueError(
+                    f"Invalid metadata camera_matrix: expected 9 values, got {k_flat!r}"
+                )
+            try:
+                cand = (float(k_flat[0]), float(k_flat[4]), float(k_flat[2]), float(k_flat[5]))
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"Non-numeric metadata camera_matrix: {exc}") from exc
+            if not all(math.isfinite(v) for v in cand) or cand[0] <= 0 or cand[1] <= 0:
+                raise ValueError(f"Invalid metadata camera_matrix intrinsics: {cand}")
+            fx, fy, cx, cy = cand
+        else:
+            focal_key = "focal" if "focal" in meta and meta["focal"] is not None else "focal_length"
+            if focal_key in meta and meta[focal_key] is not None:
+                focal = meta[focal_key]
+                if not isinstance(focal, (list, tuple)) or len(focal) < 2:
+                    raise ValueError(f"Invalid metadata {focal_key}: {focal!r}")
+                try:
+                    cfx, cfy = float(focal[0]), float(focal[1])
+                except (TypeError, ValueError) as exc:
+                    raise ValueError(f"Non-numeric metadata {focal_key}: {exc}") from exc
+                if not (math.isfinite(cfx) and math.isfinite(cfy) and cfx > 0 and cfy > 0):
+                    raise ValueError(f"Invalid metadata {focal_key}: {(cfx, cfy)}")
+                fx, fy = cfx, cfy
+            if "principal_point" in meta and meta["principal_point"] is not None:
+                pp = meta["principal_point"]
+                if not isinstance(pp, (list, tuple)) or len(pp) < 2:
+                    raise ValueError(f"Invalid metadata principal_point: {pp!r}")
+                try:
+                    ccx, ccy = float(pp[0]), float(pp[1])
+                except (TypeError, ValueError) as exc:
+                    raise ValueError(f"Non-numeric metadata principal_point: {exc}") from exc
+                if not (math.isfinite(ccx) and math.isfinite(ccy)):
+                    raise ValueError(f"Invalid metadata principal_point: {(ccx, ccy)}")
+                cx, cy = ccx, ccy
+
+        if ("width" in meta and meta["width"] is not None) or (
+            "height" in meta and meta["height"] is not None
+        ):
+            mw = meta.get("width", w)
+            mh = meta.get("height", h)
+            if isinstance(mw, bool) or isinstance(mh, bool):
+                raise ValueError(f"Invalid metadata dimensions: {mw!r}x{mh!r}")
+            try:
+                cw, ch = int(mw), int(mh)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"Non-integer metadata dimensions: {exc}") from exc
+            if cw <= 0 or ch <= 0 or cfg.stride > cw or cfg.stride > ch:
+                raise ValueError(f"Invalid metadata dimensions {cw}x{ch} for stride={cfg.stride}")
+            w, h = cw, ch
+
+        fx32, fy32 = np.float32(fx), np.float32(fy)
+        if not (np.isfinite(fx32) and fx32 > 0 and np.isfinite(fy32) and fy32 > 0):
+            raise ValueError(
+                f"Metadata focal lengths must remain finite and positive in float32: fx={fx}, fy={fy}"
+            )
+        if (fx, fy, cx, cy, w, h) == (cfg.fx, cfg.fy, cfg.cx, cfg.cy, cfg.width, cfg.height):
+            return None
+        return (fx, fy, cx, cy, w, h)
+
+    def build_staged_converter(
+        self, candidate: tuple[float, float, float, float, int, int]
+    ) -> DepthToPointCloudConverter:
+        """Build a staged converter for candidate intrinsics without mutating self."""
+        fx, fy, cx, cy, w, h = candidate
+        staged_cfg = replace(self.config, fx=fx, fy=fy, cx=cx, cy=cy, width=w, height=h)
+        return DepthToPointCloudConverter(staged_cfg)
+
+    def commit_staged_converter(self, staged: DepthToPointCloudConverter) -> None:
+        """Commit validated staged intrinsics and ray LUT to this converter."""
+        self.config.fx = staged.config.fx
+        self.config.fy = staged.config.fy
+        self.config.cx = staged.config.cx
+        self.config.cy = staged.config.cy
+        self.config.width = staged.config.width
+        self.config.height = staged.config.height
+        self._u_norm = staged._u_norm
+        self._v_norm = staged._v_norm
+
+    def update_intrinsics_from_metadata(self, meta: dict[str, Any] | None) -> bool:
+        """Optionally update camera intrinsics from metadata and rebuild ray LUT if changed."""
+        try:
+            cand = self.parse_intrinsics_from_metadata(meta)
+            if cand is None:
+                return False
+            staged = self.build_staged_converter(cand)
+        except ValueError:
+            return False
+        self.commit_staged_converter(staged)
+        return True
 
     @staticmethod
     def _build_ray_lut(
         width: int, height: int, fx: float, fy: float, cx: float, cy: float, stride: int
     ) -> tuple[np.ndarray, np.ndarray]:
+        fx32 = np.float32(fx)
+        fy32 = np.float32(fy)
+        if not (np.isfinite(fx32) and fx32 > 0 and np.isfinite(fy32) and fy32 > 0):
+            raise ValueError(
+                f"Focal lengths must be finite and positive in float32: fx={fx}, fy={fy}"
+            )
         u = np.arange(0, width, stride, dtype=np.float32)
         v = np.arange(0, height, stride, dtype=np.float32)
         uu, vv = np.meshgrid(u, v)
-        u_norm = ((uu - np.float32(cx)) / np.float32(fx)).astype(np.float32)
-        v_norm = ((vv - np.float32(cy)) / np.float32(fy)).astype(np.float32)
+        with np.errstate(divide="ignore", over="ignore", invalid="ignore"):
+            u_norm = ((uu - np.float32(cx)) / fx32).astype(np.float32)
+            v_norm = ((vv - np.float32(cy)) / fy32).astype(np.float32)
+        if not (bool(np.all(np.isfinite(u_norm))) and bool(np.all(np.isfinite(v_norm)))):
+            raise ValueError(
+                f"Projected ray LUT contains non-finite values for fx={fx}, fy={fy}, cx={cx}, cy={cy}"
+            )
         return u_norm, v_norm
 
     def convert(
@@ -208,9 +302,20 @@ class DepthToPointCloudConverter:
 
         points_xyz = np.empty((valid_points, 3), dtype=np.float32)
         z_v = z[valid_mask]
-        np.multiply(self._u_norm[valid_mask], z_v, out=points_xyz[:, 0])
-        np.multiply(self._v_norm[valid_mask], z_v, out=points_xyz[:, 1])
+        with np.errstate(over="ignore", invalid="ignore"):
+            np.multiply(self._u_norm[valid_mask], z_v, out=points_xyz[:, 0])
+            np.multiply(self._v_norm[valid_mask], z_v, out=points_xyz[:, 1])
         points_xyz[:, 2] = z_v
+
+        pts_finite = np.all(np.isfinite(points_xyz), axis=1)
+        all_pts_finite = bool(np.all(pts_finite))
+        if not all_pts_finite:
+            kept = int(np.count_nonzero(pts_finite))
+            dropped = valid_points - kept
+            points_xyz = np.ascontiguousarray(points_xyz[pts_finite], dtype=np.float32)
+            valid_points = kept
+            nonfinite_count += dropped
+            invalid_points += dropped
 
         colors_rgb: np.ndarray | None = None
         if color_image is not None:
@@ -225,6 +330,8 @@ class DepthToPointCloudConverter:
                 )
             col_sub = color_image[:: cfg.stride, :: cfg.stride, :]
             picked = col_sub[valid_mask]
+            if not all_pts_finite:
+                picked = picked[pts_finite]
             if color_encoding.lower() == "bgr8":
                 colors_rgb = np.ascontiguousarray(picked[:, ::-1], dtype=np.uint8)
             else:
