@@ -1,0 +1,19 @@
+{
+  "frame_id": "lidar",
+  "verbose": false,
+  "sensor_height": 1.723,
+  "num_iter": 3,
+  "num_lpr": 20,
+  "num_min_pts": 10,
+  "th_seeds": 0.3,
+  "th_dist": 0.125,
+  "th_seeds_v": 0.25,
+  "th_dist_v": 0.0,
+  "uprightness_thr": 0.707,
+  "adaptive_seed_selection_margin": -1.2,
+  "RNR_ver_angle_thr": 15.0,
+  "RNR_intensity_thr": 0.2,
+  "enable_RNR": true,
+  "enable_RVPF": true,
+  "enable_TGR": true
+}
