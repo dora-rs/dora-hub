@@ -166,9 +166,7 @@ def describe_io_schema(
         "keypoint_frame": keypoint_frame,
         "inputs": {
             "keypoints": {
-                "description": (
-                    "COCO-17 human keypoints from O-39 or body mocap system"
-                ),
+                "description": ("COCO-17 human keypoints from O-39 or body mocap system"),
                 "compatible_operator": "O-39",
                 "supported_frames": [
                     "camera_color_optical_frame",

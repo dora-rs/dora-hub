@@ -166,17 +166,29 @@ class O38IntentProcessor:
             )
         if params is not None and not isinstance(params, dict):
             raise TypeError("Intent model params must be a dictionary")
-        self._window_stamps_ns.clear()
         all_params = dict(params or {})
+        classes = all_params.get("classes")
+        if classes is not None and (
+            not isinstance(classes, Sequence)
+            or isinstance(classes, str)
+            or list(classes) != self.classes
+        ):
+            raise ValueError("model switch params.classes must match processor classes and order")
+        all_params["classes"] = list(self.classes)
         for key, value in (
-            ("classes", self.classes),
             ("workspace", self.workspace),
             ("class_actions", self.class_actions),
             ("window_s", self.window_s),
             ("keypoint_frame", self.keypoint_frame),
+            ("low_conf_action", self.low_conf_action),
         ):
             all_params.setdefault(key, value)
-        self.model = create_intent_model(model_name, params=all_params, registry=self.registry)
+        new_model = create_intent_model(model_name, params=all_params, registry=self.registry)
+        if hasattr(new_model, "classes") and list(new_model.classes) != self.classes:
+            raise ValueError("model classes must match processor classes and order")
+        new_model.classes = list(self.classes)
+        self._window_stamps_ns.clear()
+        self.model = new_model
 
     def process_model_switch(self, payload) -> None:
         """Switch from a name, a JSON object, or a single Arrow value."""
@@ -253,14 +265,14 @@ class O38IntentProcessor:
             self._window_stamps_ns.clear()
         if validity in ("missing", "stale", "unpaired"):
             prediction = IntentPrediction(
-                intent_class=(
-                    "unknown" if self.model.model_name == "placeholder" else "none"
-                ),
+                intent_class=("unknown" if self.model.model_name == "placeholder" else "none"),
                 confidence=0.0,
                 planner_action=(
                     self.low_conf_action
                     if self.model.model_name == "placeholder"
-                    else self.missing_action if validity == "missing" else self.low_conf_action
+                    else self.missing_action
+                    if validity == "missing"
+                    else self.low_conf_action
                 ),
                 model_name=self.model.model_name,
                 model_version=self.model.model_version,
@@ -384,8 +396,18 @@ class O38IntentProcessor:
                                 window_start_ns=window_start_ns,
                             )
                         elif prediction.intent_class == "unknown":
-                            validity, reason = "low_confidence", "placeholder_or_unknown_intent"
-                            prediction = replace(prediction, planner_action=self.low_conf_action)
+                            validity = "low_confidence"
+                            reason = (
+                                prediction.evidence
+                                if prediction.evidence.startswith("unmapped_intent_role")
+                                else "placeholder_or_unknown_intent"
+                            )
+                            prediction = replace(
+                                prediction,
+                                confidence=0.0,
+                                scores=tuple(0.0 for _ in self.classes),
+                                planner_action=self.low_conf_action,
+                            )
                         elif validity == "low_confidence":
                             reason = (
                                 f"upstream_low_confidence({reason}); "

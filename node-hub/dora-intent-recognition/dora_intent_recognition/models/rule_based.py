@@ -7,7 +7,7 @@ import numpy as np
 
 from ..contract import PersonPose
 from ..registry import BaseIntentModel, register_intent_model
-from ..schema import DEFAULT_CLASS_ACTIONS, IntentPrediction
+from ..schema import DEFAULT_CLASS_ACTIONS, PLANNER_ACTIONS, IntentPrediction
 
 # Standard COCO-17 keypoint indices
 NOSE = 0
@@ -21,11 +21,12 @@ L_HIP = 11
 R_HIP = 12
 
 # Safety-first priority when multiple persons or intents are present
-_INTENT_PRIORITY = {
-    "stop_signal": 4,
-    "approaching_workspace": 3,
-    "handover_reach": 2,
-    "idle": 1,
+_WITHDRAW_PRIORITY = 2
+_INTENT_RULES = {
+    "stop_signal": ("stop", ("stop_signal", "stop_gesture"), 5),
+    "approaching_workspace": ("approach", ("approaching_workspace", "reach_shared_zone"), 4),
+    "handover_reach": ("reach", ("handover_reach", "offer_object"), 3),
+    "idle": ("idle", ("idle",), 1),
 }
 _MAX_APPROACH_INTERVAL_NS = 5_000_000_000
 
@@ -56,6 +57,13 @@ class RuleBasedIntentModel(BaseIntentModel):
         self.min_valid_keypoints = int(p.get("min_valid_keypoints", 5))
         self.class_actions = p.get("class_actions", DEFAULT_CLASS_ACTIONS)
         self.class_roles = p.get("class_roles", {})
+        if not isinstance(self.class_roles, dict) or any(
+            name not in self.classes for name in self.class_roles.values()
+        ):
+            raise ValueError("class_roles must be a dictionary mapping roles to configured classes")
+        self.low_conf_action = str(p.get("low_conf_action", "pause"))
+        if self.low_conf_action not in PLANNER_ACTIONS:
+            raise ValueError("low_conf_action must be a supported planner action")
         self.workspace = p.get("workspace")
         self.image_width = float(p["image_width"]) if "image_width" in p else None
         self.image_height = float(p["image_height"]) if "image_height" in p else None
@@ -69,6 +77,12 @@ class RuleBasedIntentModel(BaseIntentModel):
         self._prev_scales: dict[int, float] = {}
         self._prev_stamp_ns: int | None = None
         self._prev_camera_geometry = None
+
+    def _resolve_role_class(self, role: str, aliases: tuple[str, ...]) -> str | None:
+        mapped = self.class_roles.get(role)
+        if mapped in self.classes:
+            return mapped
+        return next((name for name in aliases if name in self.classes), None)
 
     def _valid(self, person: PersonPose, idx: int) -> bool:
         return bool(person.keypoints_conf[idx] >= self.kpt_conf_threshold)
@@ -160,9 +174,7 @@ class RuleBasedIntentModel(BaseIntentModel):
         elif y_up:
             # In mocap_world, compare the torso position in meters with robot_xy.
             torso_pts = [
-                kxy[i]
-                for i in (L_SHOULDER, R_SHOULDER, L_HIP, R_HIP)
-                if self._valid(person, i)
+                kxy[i] for i in (L_SHOULDER, R_SHOULDER, L_HIP, R_HIP) if self._valid(person, i)
             ]
             if torso_pts:
                 torso_xy = np.mean(torso_pts, axis=0)
@@ -177,7 +189,8 @@ class RuleBasedIntentModel(BaseIntentModel):
                         kxy[i] for i in (L_WRIST, R_WRIST) if self._valid(person, i)
                     ]
                     in_workspace = bool(
-                        box and any(
+                        box
+                        and any(
                             box["x_min"] <= point[0] <= box["x_max"]
                             and box["y_min"] <= point[1] <= box["y_max"]
                             for point in points
@@ -297,14 +310,14 @@ class RuleBasedIntentModel(BaseIntentModel):
 
         # Evaluate each person and pick highest safety-priority intent (tie-break by confidence)
         candidates: list[tuple[int, float, int, str, str]] = []
-        for p in persons:
+        for person in persons:
             scale_growth = 0.0
-            if comparable and p.person_index in scales:
-                prev_scale = self._prev_scales.get(p.person_index, 0.0)
+            if comparable and person.person_index in scales:
+                prev_scale = self._prev_scales.get(person.person_index, 0.0)
                 if prev_scale > 1e-4:
-                    scale_growth = scales[p.person_index] / prev_scale - 1.0
+                    scale_growth = scales[person.person_index] / prev_scale - 1.0
             intent, conf, evidence = self._evaluate_person(
-                p,
+                person,
                 y_up=y_up,
                 image_height=image_height,
                 robot_xy=robot_xy,
@@ -312,29 +325,27 @@ class RuleBasedIntentModel(BaseIntentModel):
                 workspace=ctx.get("workspace"),
                 use_workspace=bool(ctx.get("use_workspace", False)),
             )
-            role_candidates = {
-                "stop_signal": ("stop", ("stop_signal", "stop_gesture"), 4),
-                "approaching_workspace": (
-                    "approach",
-                    ("approaching_workspace", "reach_shared_zone"),
-                    3,
-                ),
-                "handover_reach": ("reach", ("handover_reach", "offer_object"), 2),
-                "idle": ("idle", ("idle",), 1),
-            }
-            role, aliases, priority = role_candidates[intent]
-            if scale_growth <= -self.approach_growth_ratio and (
-                "withdraw" in self.classes or "withdraw" in self.class_roles
+            role, aliases, priority = _INTENT_RULES[intent]
+            if (
+                priority < _WITHDRAW_PRIORITY
+                and scale_growth <= -self.approach_growth_ratio
+                and self._resolve_role_class("withdraw", ("withdraw",)) is not None
             ):
-                role, aliases, priority = "withdraw", ("withdraw",), 2
-            mapped = self.class_roles.get(role)
-            if mapped not in self.classes:
-                mapped = next((name for name in aliases if name in self.classes), None)
+                withdraw_strength = (-scale_growth) / max(1e-3, self.approach_growth_ratio) * 0.5
+                withdraw_conf = float(
+                    np.clip(0.65 + 0.25 * np.clip(withdraw_strength, 0.0, 1.0), 0.0, 0.98)
+                )
+                conf = float(np.clip(withdraw_conf * person.person_conf / 0.85, 0.0, 0.98))
+                evidence = f"scale_withdraw(growth={scale_growth:.2f},shrink={-scale_growth:.2f})"
+                role, aliases, priority = "withdraw", ("withdraw",), _WITHDRAW_PRIORITY
+            mapped = self._resolve_role_class(role, aliases)
             if mapped is None:
-                default_idle = "idle" if "idle" in self.classes else self.classes[0]
-                mapped = self.class_roles.get("idle", default_idle)
-                priority = 1
-            candidates.append((priority, conf, p.person_index, mapped, evidence))
+                mapped = "unknown"
+                conf = 0.0
+                evidence = (
+                    f"unmapped_intent_role(role={role},raw_intent={intent},detail={evidence})"
+                )
+            candidates.append((priority, conf, person.person_index, mapped, evidence))
 
         self._prev_scales = scales
         self._prev_stamp_ns = stamp if ordered else None
@@ -343,11 +354,14 @@ class RuleBasedIntentModel(BaseIntentModel):
             candidates, key=lambda item: (item[0], item[1])
         )
         class_scores = [0.0] * len(self.classes)
-        class_scores[self.classes.index(best_intent)] = round(best_conf, 4)
+        if best_intent in self.classes:
+            class_scores[self.classes.index(best_intent)] = round(best_conf, 4)
         return IntentPrediction(
             intent_class=best_intent,
             confidence=round(best_conf, 4),
-            planner_action=self.class_actions.get(
+            planner_action=self.low_conf_action
+            if best_intent == "unknown"
+            else self.class_actions.get(
                 best_intent, DEFAULT_CLASS_ACTIONS.get(best_intent, "pause")
             ),
             model_name=self.model_name,

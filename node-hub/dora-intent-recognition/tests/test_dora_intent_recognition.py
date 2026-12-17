@@ -1,4 +1,6 @@
 import ast
+import json
+import subprocess
 import sys
 import threading
 import time
@@ -871,8 +873,6 @@ def test_intent_main_recovers_after_publish_failure(monkeypatch, caplog):
 
 
 def test_benchmark_generates_distinct_scenario_intents(tmp_path, monkeypatch):
-    import json
-
     scripts_dir = Path(__file__).resolve().parents[1] / "scripts"
     monkeypatch.syspath_prepend(str(scripts_dir))
     import benchmark as bench_module
@@ -925,12 +925,8 @@ def test_benchmark_generates_distinct_scenario_intents(tmp_path, monkeypatch):
     "prediction",
     [
         IntentPrediction("idle", 0.5, "continue", "m", "1", scores=(0.1,)),
-        IntentPrediction(
-            "idle", 0.5, "continue", "m", "1", scores=(float("nan"), 0.0)
-        ),
-        IntentPrediction(
-            "idle", 0.5, "continue", "m", "1", scores=(0.5, 0.0), window_start_ns=-1
-        ),
+        IntentPrediction("idle", 0.5, "continue", "m", "1", scores=(float("nan"), 0.0)),
+        IntentPrediction("idle", 0.5, "continue", "m", "1", scores=(0.5, 0.0), window_start_ns=-1),
     ],
 )
 def test_intent_arrow_rejects_invalid_score_vectors_and_window(prediction):
@@ -986,9 +982,9 @@ def test_window_start_tracks_and_resets_on_model_switch():
 
 def test_custom_classes_map_workspace_and_alias_actions():
     classes = ["idle", "reach_shared_zone", "offer_object", "withdraw", "stop_gesture"]
-    processor = O38IntentProcessor({"classes": classes, "workspace": {
-        "x_min": -1.1, "x_max": 1.1, "y_min": 0.0, "y_max": 2.2
-    }})
+    processor = O38IntentProcessor(
+        {"classes": classes, "workspace": {"x_min": -1.1, "x_max": 1.1, "y_min": 0.0, "y_max": 2.2}}
+    )
     inside = make_mocap_person("idle", center_x_m=0.5)
     output, _ = processor.process_keypoints_event(
         persons_to_arrow([inside]), build_metadata("mocap_world", 1_000_000, 1, "test")
@@ -1018,3 +1014,118 @@ def test_canonical_environment_values_override_legacy(monkeypatch):
     assert processor.keypoint_frame == "base_link"
     assert processor.window_s == 2.5
     assert processor.classes == ["idle", "stop_gesture"]
+
+
+def test_shrinking_stop_gesture_preserves_stop_priority_and_ordinary_withdrawal():
+    classes = ["idle", "reach_shared_zone", "offer_object", "withdraw", "stop_gesture"]
+    for kind, label, action, evidence in (
+        ("stop_signal", "stop_gesture", "pause", "R_wrist_raised"),
+        ("idle", "withdraw", "continue", "scale_withdraw"),
+    ):
+        processor = O38IntentProcessor({"classes": classes})
+        for seq, (gesture, scale) in enumerate((("idle", 240), (kind, 160)), start=1):
+            person = make_mocap_person(gesture, center_x_m=0, person_conf=0.85)
+            xy = person.keypoints_xy * (scale, -scale) + (640, 600)
+            camera_person = replace(
+                person,
+                keypoints_xy=xy,
+                bbox_xyxy=np.concatenate((xy.min(axis=0), xy.max(axis=0))),
+            )
+            header = build_metadata(
+                "camera_color_optical_frame",
+                seq * 100_000_000,
+                seq,
+                "test",
+                extra={"image_height": 720, "image_width": 1280},
+            )
+            output, metadata = processor.process_keypoints_event(
+                persons_to_arrow([camera_person]), header
+            )
+            pred = arrow_to_intent(output)
+            assert metadata["validity"] == "ok"
+            if seq == 1:
+                assert pred.intent_class == "idle"
+        assert pred.intent_class == label
+        assert pred.planner_action == action
+        assert evidence in pred.evidence
+        assert pred.scores[classes.index(label)] == pytest.approx(pred.confidence, abs=1e-4)
+        if label == "withdraw":
+            assert pred.confidence == pytest.approx(0.8815, abs=1e-4)
+
+
+def test_unmapped_idle_and_stop_return_degraded_unknown():
+    idle = make_mocap_person("idle")
+    stop = make_mocap_person("stop_signal", person_index=1)
+    for classes, people, role in (
+        (["offer_object", "stop_gesture"], [idle], "idle"),
+        (["idle", "offer_object"], [stop], "stop"),
+        (["idle", "offer_object"], [idle, stop], "stop"),
+    ):
+        processor = O38IntentProcessor({"classes": classes})
+        output, meta = processor.process_keypoints_event(
+            persons_to_arrow(people), build_metadata("mocap_world", 100, 1, "test")
+        )
+        pred = arrow_to_intent(output)
+        assert pred.intent_class == "unknown"
+        assert pred.confidence == 0.0
+        assert pred.scores == (0.0, 0.0)
+        assert pred.planner_action == "pause"
+        assert pred.primary_person_index == people[-1].person_index
+        assert meta["validity"] == "low_confidence"
+        assert meta["reason"] == pred.evidence
+        assert meta["reason"].startswith(f"unmapped_intent_role(role={role},")
+
+
+def test_model_switch_rejects_conflicting_class_order_and_keeps_score_alignment():
+    processor = O38IntentProcessor({})
+    people = persons_to_arrow([make_mocap_person("stop_signal")])
+    processor.process_keypoints_event(people, build_metadata("mocap_world", 100, 1, "test"))
+    original = processor.model
+    window = tuple(processor._window_stamps_ns)
+    assert window == (100,)
+    params = {"classes": list(reversed(processor.classes))}
+    with pytest.raises(ValueError, match="must match processor classes and order"):
+        processor.switch_model("rule_based", params=params)
+    assert processor.model is original
+    assert tuple(processor._window_stamps_ns) == window
+    with pytest.raises(ValueError, match="must match processor classes and order"):
+        processor.process_model_switch({"model_name": "rule_based", "params": params})
+    assert processor.model is original
+    assert tuple(processor._window_stamps_ns) == window
+
+    processor.switch_model("placeholder")
+    assert not processor._window_stamps_ns
+    processor.switch_model("rule_based", params={"classes": list(processor.classes)})
+    output, metadata = processor.process_keypoints_event(
+        people, build_metadata("mocap_world", 200, 2, "test")
+    )
+    pred = arrow_to_intent(output)
+    assert pred.intent_class == "stop_signal"
+    assert pred.planner_action == "pause"
+    classes = metadata["classes"].split(",")
+    assert classes == processor.classes
+    index = classes.index(pred.intent_class)
+    assert pred.scores[index] == pytest.approx(pred.confidence, abs=1e-4)
+    assert all(score == 0.0 for i, score in enumerate(pred.scores) if i != index)
+
+
+def test_evaluate_hri_script_meets_acceptance_targets(tmp_path):
+    script = Path(__file__).resolve().parents[1] / "scripts" / "evaluate_hri.py"
+    report_path = tmp_path / "hri.json"
+    log_path = tmp_path / "hri.log"
+    result = subprocess.run(
+        [sys.executable, script, "--output-json", report_path, "--output-log", log_path],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert report["passed"] is True
+    assert report["sample_count"] >= 120
+    assert report["overall_accuracy"] >= 0.90
+    for label in ("stop_signal", "stop_gesture"):
+        assert report["stop_metrics"][label]["recall"] >= 0.95
+    assert report["max_latency_ms"] < 2000.0
+    assert report["degradation"]["passed"] and report["hot_switch"]["passed"]
+    assert "passed=True" in log_path.read_text(encoding="utf-8")
