@@ -1,0 +1,29 @@
+# O-03 Image Undistortion Configuration (SI units; pixel intrinsics)
+source: o03_image_undistort
+operator_version: "0.1.0"
+frame_id: camera_color_optical_frame
+
+# Supported models: "pinhole" | "fisheye"
+camera_model: pinhole
+width: 640
+height: 480
+
+# Row-major 3x3 intrinsic matrix K: [fx, 0, cx, 0, fy, cy, 0, 0, 1]
+camera_matrix:
+  - [600.0, 0.0, 320.0]
+  - [0.0, 600.0, 240.0]
+  - [0.0, 0.0, 1.0]
+
+# Pinhole: [k1, k2, p1, p2, k3]  |  Fisheye: [k1, k2, k3, k4]
+distortion_coeffs: [-0.18, 0.06, 0.001, -0.001, 0.0]
+
+# false -> keep original K (matches cv2.undistort(img, K, D) directly)
+# true  -> compute optimal new camera matrix using alpha (pinhole) or balance (fisheye)
+use_optimal_new_camera_matrix: false
+alpha: 0.0
+
+# Interpolation: nearest | linear | cubic | lanczos4
+interpolation: linear
+default_input_encoding: bgr8
+# Output color encoding: "auto" (preserve input) | "bgr8" | "rgb8" (for O-11/O-39 interop)
+output_encoding: auto
