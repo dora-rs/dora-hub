@@ -535,3 +535,155 @@ def test_o03_output_intrinsics_metadata_describes_rectified_pinhole_and_roundtri
     assert np.array_equal(rt_undist.undistort(sample), sample)
     depth_u16 = np.arange(64 * 48, dtype=np.uint16).reshape(48, 64)
     assert np.array_equal(rt_undist.undistort_depth(depth_u16), depth_u16)
+
+
+def test_o03_rejects_bgra_and_16bit_png_and_accepts_bgr8_mono8_png() -> None:
+    import pyarrow as pa
+
+    from dora_image_undistort._common import HeaderBuilder, validate_header
+    from dora_image_undistort.main import process_image_event
+
+    cfg = UndistortConfig.from_dict(
+        {
+            "camera_model": "pinhole",
+            "width": 8,
+            "height": 6,
+            "camera_matrix": [[20.0, 0.0, 4.0], [0.0, 20.0, 3.0], [0.0, 0.0, 1.0]],
+            "distortion_coeffs": [0.0, 0.0, 0.0, 0.0, 0.0],
+            "interpolation": "nearest",
+        }
+    )
+    undist = CameraUndistorter(cfg)
+    hb = HeaderBuilder(source="o03_image_undistort", default_frame_id="camera_color_optical_frame")
+    intr_meta = undist.output_intrinsics_metadata()
+
+    # 1. 4-channel BGRA PNG must be rejected (never mislabeled bgr8 with 4*W*H bytes)
+    bgra = np.full((6, 8, 4), [10, 20, 30, 255], dtype=np.uint8)
+    ok_bgra, buf_bgra = cv2.imencode(".png", bgra)
+    assert ok_bgra
+    p_bgra, m_bgra, v_bgra, r_bgra = process_image_event(
+        pa.array(buf_bgra.ravel(), type=pa.uint8()),
+        {"encoding": "png", "stamp_ns": 1_000_000_000},
+        undist,
+        hb,
+        intr_meta,
+    )
+    assert v_bgra == "rejected" and m_bgra["validity"] == "rejected"
+    assert len(p_bgra) == 0 and "channels=4" in r_bgra
+    assert validate_header(m_bgra) == []
+
+    # 2. 16-bit PNG must be rejected (never mislabeled 8-bit bgr8/mono8)
+    img16 = np.full((6, 8), 12000, dtype=np.uint16)
+    ok_16, buf_16 = cv2.imencode(".png", img16)
+    assert ok_16
+    p_16, m_16, v_16, r_16 = process_image_event(
+        pa.array(buf_16.ravel(), type=pa.uint8()),
+        {"encoding": "png", "stamp_ns": 1_000_000_001},
+        undist,
+        hb,
+        intr_meta,
+    )
+    assert v_16 == "rejected" and m_16["validity"] == "rejected"
+    assert len(p_16) == 0 and "uint16" in r_16
+    assert validate_header(m_16) == []
+
+    # 3. Valid 8-bit BGR PNG and mono8 PNG succeed with exact byte sizes
+    bgr8 = np.full((6, 8, 3), [10, 20, 30], dtype=np.uint8)
+    ok_bgr, buf_bgr = cv2.imencode(".png", bgr8)
+    assert ok_bgr
+    p_bgr, m_bgr, v_bgr, _ = process_image_event(
+        pa.array(buf_bgr.ravel(), type=pa.uint8()),
+        {"encoding": "png", "stamp_ns": 1_000_000_002},
+        undist,
+        hb,
+        intr_meta,
+    )
+    assert v_bgr == "ok" and m_bgr["encoding"] == "bgr8" and len(p_bgr) == 6 * 8 * 3
+
+    mono8 = np.full((6, 8), 150, dtype=np.uint8)
+    ok_m8, buf_m8 = cv2.imencode(".png", mono8)
+    assert ok_m8
+    p_m8, m_m8, v_m8, _ = process_image_event(
+        pa.array(buf_m8.ravel(), type=pa.uint8()),
+        {"encoding": "png", "stamp_ns": 1_000_000_003},
+        undist,
+        hb,
+        intr_meta,
+    )
+    assert v_m8 == "ok" and m_m8["encoding"] == "mono8" and len(p_m8) == 6 * 8
+
+
+def test_o03_depth_encoding_scale_units_and_arrow_null_handling() -> None:
+    import pyarrow as pa
+
+    from dora_image_undistort._common import HeaderBuilder, decode_depth, validate_header
+    from dora_image_undistort.main import process_depth_event
+
+    cfg = UndistortConfig.from_dict(
+        {
+            "camera_model": "pinhole",
+            "width": 4,
+            "height": 4,
+            "camera_matrix": [[20.0, 0.0, 2.0], [0.0, 20.0, 2.0], [0.0, 0.0, 1.0]],
+            "distortion_coeffs": [0.0, 0.0, 0.0, 0.0, 0.0],
+        }
+    )
+    undist = CameraUndistorter(cfg)
+    hb = HeaderBuilder(source="o03_image_undistort", default_frame_id="camera_depth_optical_frame")
+    intr_meta = undist.output_intrinsics_metadata()
+
+    # 1. Untagged float32 depth frame (with a null) -> labeled 32fc1, m, scale 1.0, pa.float32()
+    f32_vals: list[float | None] = [float(i) * 0.25 for i in range(1, 17)]
+    f32_vals[5] = None
+    f32_arr = pa.array(f32_vals, type=pa.float32())
+    out_f32, meta_f32, val_f32, _ = process_depth_event(
+        f32_arr, {"stamp_ns": 1_000_000_000}, undist, hb, intr_meta
+    )
+    assert val_f32 == "ok" and validate_header(meta_f32) == []
+    assert out_f32.type == pa.float32()
+    assert meta_f32["encoding"] == "32fc1"
+    assert meta_f32["units"] == "m"
+    assert meta_f32["depth_scale"] == 1.0
+    assert meta_f32["null_depth_count"] == 1
+    got_f32 = out_f32.to_numpy(zero_copy_only=False)
+    assert np.isnan(got_f32[5])
+    assert np.isclose(got_f32[0], 0.25) and np.isclose(got_f32[15], 4.0)
+
+    # 2. uint16 Arrow depth frame containing a null -> stays pa.uint16() (NOT float64!),
+    # preserves millimeter scale/units, nulls map to 0, downstream decode_depth reads 1.0 m!
+    u16_vals: list[int | None] = [1000] * 16
+    u16_vals[3] = None
+    u16_vals[7] = 2500
+    u16_arr = pa.array(u16_vals, type=pa.uint16())
+    out_u16, meta_u16, val_u16, _ = process_depth_event(
+        u16_arr,
+        {"stamp_ns": 1_000_000_001, "depth_scale": 0.001, "units": "mm"},
+        undist,
+        hb,
+        intr_meta,
+    )
+    assert val_u16 == "ok" and validate_header(meta_u16) == []
+    assert out_u16.type == pa.uint16()
+    assert meta_u16["encoding"] == "mono16"
+    assert meta_u16["units"] == "mm"
+    assert meta_u16["depth_scale"] == 0.001
+    assert meta_u16["null_depth_count"] == 1
+    got_u16 = out_u16.to_numpy(zero_copy_only=False)
+    assert got_u16.dtype == np.uint16
+    assert got_u16[0] == 1000 and got_u16[3] == 0 and got_u16[7] == 2500
+
+    # Downstream O-04 decode_depth interprets 1000 mm as 1.0 m (never 1000.0 m)
+    dec_m, dec_dt = decode_depth(out_u16, meta_u16)
+    assert dec_dt == "uint16"
+    assert np.isclose(dec_m[0, 0], 1.0) and dec_m[0, 3] == 0.0 and np.isclose(dec_m[1, 3], 2.5)
+
+    # 3. Conflicting encoding vs Arrow type is rejected
+    out_bad, meta_bad, val_bad, rsn_bad = process_depth_event(
+        pa.array([1.0] * 16, type=pa.float32()),
+        {"stamp_ns": 1_000_000_002, "encoding": "mono16"},
+        undist,
+        hb,
+        intr_meta,
+    )
+    assert val_bad == "rejected" and len(out_bad) == 0 and "depth_encoding_mismatch" in rsn_bad
+    assert validate_header(meta_bad) == []
