@@ -1,0 +1,52 @@
+apiVersion: 1
+name: dora-time-align
+namespace: dora-rs
+description: 按采集时间对齐点云、图像和 IMU 数据。
+categories: [transform]
+keywords: [timestamp, synchronization, lidar, camera, imu]
+runtime: cpp
+entrypoint: build/dora-time-align
+build: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel
+dora: "=1.2.0"
+platforms: [linux-x86_64]
+inputs:
+  cloud:
+    required: false
+    type: "std/media/v1/PointCloud[fields=xyzi]"
+    description: 单行点云 Struct，四个小端 Float32 表示每个点的 XYZ 和强度。
+  image:
+    required: false
+    description: 无空值的平坦 UInt8 像素数组，元数据指定宽、高以及 rgb8 或 bgr8。
+  imu:
+    required: false
+    description: 本节点 IMU v1 约定，48 字节的 UInt8 数组。
+outputs:
+  cloud:
+    type: "std/media/v1/PointCloud[fields=xyzi]"
+    description: 对齐点云，统一使用 points、width、height Schema，缺席时发送零行 Struct。
+  image:
+    description: 对齐图像，缺席时发送零长度 UInt8 数组。
+  imu:
+    description: 对齐 IMU，缺席时发送零长度 UInt8 数组。
+  diag:
+    description: UTF-8 JSON 诊断，使用 Arrow UInt8 数组传输。
+env:
+  REFERENCE: {type: string, default: cloud, description: 已接入的参考流端口。}
+  WINDOW_MS: {type: string, default: "20", description: 含边界的单侧采集时间窗口，单位毫秒。}
+  MAX_AGE_MS: {type: string, default: "100", description: 决策时允许的最大采集年龄，单位毫秒。}
+  MAX_WAIT_MS: {type: string, default: "40", description: 参考样本等待候选的最长时长，单位毫秒。}
+  UNIQUE: {type: string, default: "true", description: 辅助样本是否最多使用一次。}
+  QUEUE: {type: string, default: "16", description: 每路最大留存样本数。}
+  QUEUE_BYTES: {type: string, default: "67108864", description: 全局缓存字节预算。}
+  DIAG_EVERY_MS: {type: string, default: "1000", description: 周期统计间隔，单位毫秒。}
+example: |
+  - id: align
+    path: build/dora-time-align
+    inputs:
+      cloud:
+        source: lidar/cloud
+        queue_policy: backpressure
+      image:
+        source: camera/image
+        queue_policy: backpressure
+    outputs: [cloud, image, diag]

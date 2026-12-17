@@ -1,0 +1,18 @@
+add_executable(dora-time-align-core-test test_aligner.cpp)
+target_include_directories(dora-time-align-core-test PRIVATE ../src)
+target_link_libraries(dora-time-align-core-test PRIVATE dora_time_align_core)
+time_align_cxx17(dora-time-align-core-test)
+add_test(NAME dora-time-align-core COMMAND dora-time-align-core-test)
+
+if(TARGET time_align_transport)
+    add_executable(dora-time-align-transport-test test_transport.cpp)
+    target_link_libraries(dora-time-align-transport-test PRIVATE time_align_transport)
+    time_align_cxx17(dora-time-align-transport-test)
+    add_test(NAME dora-time-align-transport COMMAND dora-time-align-transport-test)
+
+    add_executable(dora-time-align-diagnostics-test test_diagnostics.cpp)
+    target_include_directories(dora-time-align-diagnostics-test PRIVATE ../src)
+    target_link_libraries(dora-time-align-diagnostics-test PRIVATE dora_time_align_core nlohmann_json::nlohmann_json)
+    time_align_cxx17(dora-time-align-diagnostics-test)
+    add_test(NAME dora-time-align-diagnostics COMMAND dora-time-align-diagnostics-test)
+endif()
