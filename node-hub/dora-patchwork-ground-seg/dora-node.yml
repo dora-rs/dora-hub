@@ -1,0 +1,28 @@
+apiVersion: 1
+name: dora-patchwork-ground-seg
+namespace: dora-rs
+description: Patchwork++ ground segmentation - splits one lidar frame into ground and nonground point clouds.
+categories: [filter]
+keywords: [lidar, pointcloud, ground-segmentation, patchwork, patchwork-plusplus, perception]
+runtime: cpp
+entrypoint: build/ground_segmentation_node
+build: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel
+dora: ">=1.1.0,<2"
+platforms: [linux-x86_64, windows-x86_64]
+inputs:
+  pointcloud:
+    description: Raw binary frame (no registered dora type) - little-endian double timestamp + uint32 point_count + float x/y/z/w points, meters, w carries intensity.
+outputs:
+  ground_pointcloud:
+    description: Raw binary frame (no registered dora type) - the ground points of the input frame, same layout as the input, w is the input intensity. Emitted every frame, possibly empty.
+  nonground_pointcloud:
+    description: Raw binary frame (no registered dora type) - the non-ground points of the input frame, same layout as the input, w is the input intensity. Emitted every frame, possibly empty.
+  ground_segmentation_info:
+    description: Raw UTF-8 JSON text (no registered dora type) - version, header, per-frame counts (input/ground/nonground) and latency_ms (segment/processing).
+example: |
+  - id: ground_segmentation
+    path: ../build/ground_segmentation_node
+    args: ../config/ground_segmentation.json
+    inputs:
+      pointcloud: lidar_replay/pointcloud
+    outputs: [ground_pointcloud, nonground_pointcloud, ground_segmentation_info]

@@ -1,0 +1,19 @@
+# 编译产物与运行产物：一律不入库（场景数据 tests/scenarios/*.pcd 除外）
+build/
+build_dev/
+dataflow/out/
+dataflow/sink_output/
+third_party/dora/
+tests/logs/
+
+# 本机构建/链接产物
+*.o
+*.obj
+*.a
+*.lib
+*.dll
+*.dylib
+*.so
+*.exe
+*.pdb
+*.ilk

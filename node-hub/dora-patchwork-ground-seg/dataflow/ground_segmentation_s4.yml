@@ -1,0 +1,30 @@
+# 场景 4：10° 下坡 + 坡面目标（tests/scenarios/scenario_04_slope_downhill_10deg.pcd）
+#
+#   dora run dataflow/ground_segmentation_s4.yml
+#
+# 地面为坡面 z = -0.1763*x - 1.723（沿 +x 下坡 10°）。
+nodes:
+  - id: lidar_replay
+    path: ../build/pointcloud_replay
+    args: ../tests/scenarios/scenario_04_slope_downhill_10deg.pcd 10 5
+    outputs:
+      - pointcloud
+
+  - id: ground_segmentation
+    path: ../build/ground_segmentation_node
+    args: ../config/ground_segmentation.json
+    inputs:
+      pointcloud: lidar_replay/pointcloud
+    outputs:
+      - ground_pointcloud
+      - nonground_pointcloud
+      - ground_segmentation_info
+
+  - id: ground_sink
+    path: ../build/ground_sink
+    args: sink_output/s4 --expect-frames 5 --expect-input-points 40532 --plane -0.1763,0,-1.723 --ground-tol 0.20 --min-ground-ratio 0.70 --probe 20,5,-5.249,ground --probe 28,-6,-6.659,ground --probe 8.2,-0.7,-1.669,nonground --probe 16.7,4,-3.367,nonground --max-avg-ms 100
+    inputs:
+      pointcloud: lidar_replay/pointcloud
+      ground_pointcloud: ground_segmentation/ground_pointcloud
+      nonground_pointcloud: ground_segmentation/nonground_pointcloud
+      ground_segmentation_info: ground_segmentation/ground_segmentation_info

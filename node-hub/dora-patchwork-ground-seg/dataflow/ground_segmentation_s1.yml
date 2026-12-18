@@ -1,0 +1,35 @@
+# 场景 1：平地 + 近距目标（tests/scenarios/scenario_01_flat_near.pcd）
+#
+# 雷达离线回放（PCD 文件）→ Patchwork++ 地面分割 → 地面点/非地面点落盘与校验。
+# 一条命令跑通并把结果写到 dataflow/sink_output/s1/frames.jsonl：
+#
+#   dora run dataflow/ground_segmentation_s1.yml
+#
+# ground_sink 会在数据流结束时按下面 args 里的期望值自检并打印 RESULT: PASS|FAIL。
+nodes:
+  - id: lidar_replay
+    path: ../build/pointcloud_replay
+    # <点云文件> [rate_hz] [loops]
+    args: ../tests/scenarios/scenario_01_flat_near.pcd 10 5
+    outputs:
+      - pointcloud
+
+  - id: ground_segmentation
+    path: ../build/ground_segmentation_node
+    args: ../config/ground_segmentation.json
+    inputs:
+      pointcloud: lidar_replay/pointcloud
+    outputs:
+      - ground_pointcloud
+      - nonground_pointcloud
+      - ground_segmentation_info
+
+  - id: ground_sink
+    path: ../build/ground_sink
+    # <输出目录> [校验项...]：地面方程 z = 0*x + 0*y - 1.723（平地，传感器高 1.723 m）
+    args: sink_output/s1 --expect-frames 5 --expect-input-points 39330 --plane 0,0,-1.723 --ground-tol 0.20 --min-ground-ratio 0.80 --probe 12,3,-1.723,ground --probe 7.2,0,-0.323,nonground --probe 3.0,-5,-0.5,nonground --max-avg-ms 100
+    inputs:
+      pointcloud: lidar_replay/pointcloud
+      ground_pointcloud: ground_segmentation/ground_pointcloud
+      nonground_pointcloud: ground_segmentation/nonground_pointcloud
+      ground_segmentation_info: ground_segmentation/ground_segmentation_info

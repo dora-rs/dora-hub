@@ -1,0 +1,5 @@
+# 脚本与回放数据：保证 Linux clone 出来可直接执行、二进制不被换行转换
+*.sh text eol=lf
+*.ps1 text eol=crlf
+*.pcd -text
+*.bin -text

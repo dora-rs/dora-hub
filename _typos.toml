@@ -6,3 +6,6 @@ Feedforward_2nd_Gain = "Feedforward_2nd_Gain"
 [default.extend-words]
 # NumPy's `ndarray.flags.writeable` (used by dora-rcdl-detector).
 writeable = "writeable"
+# `thr` is the threshold abbreviation in Patchwork++ upstream identifiers and in
+# dora-patchwork-ground-seg's config keys (`uprightness_thr`, `RNR_ver_angle_thr`, ...).
+thr = "thr"
