@@ -1,0 +1,27 @@
+# 负向场景：期望值故意写错（把 s1 的 yaw 30° 写成 0°），obstacle_sink 必须失败。
+#
+# 用来证明 dataflow 里的断言确实在起作用（而不是"无论输出什么都 PASS"）：
+#   dora run dataflow/obstacle_bbox_negative.yml   # 退出码非 0，日志里有 RESULT: FAIL
+nodes:
+  - id: cluster_replay
+    path: ../build/cluster_replay
+    args: ../pilot-1/tests/scenarios/scenario_01_single_car.txt 10 2
+    outputs:
+      - clustered_pointcloud
+
+  - id: obstacle_bbox
+    path: ../build/obstacle_bbox_node
+    args: ../config/obstacle_bbox.json
+    inputs:
+      clustered_pointcloud: cluster_replay/clustered_pointcloud
+    outputs:
+      - ObstacleList
+      - obstacle_bbox_info
+
+  - id: obstacle_sink
+    path: ../build/obstacle_sink
+    # 真值 yaw = 30°，这里故意写 0°：yaw 断言必须失败。
+    args: sink_output/negative --expect-frames 2 --expect-obstacles 1 --expect-frame-id lidar --expect-obstacle 0,8.0,2.0,0.8,4.5,1.9,1.6,0,valid --tol-pos 0.15 --tol-size 0.20 --tol-yaw-deg 8
+    inputs:
+      ObstacleList: obstacle_bbox/ObstacleList
+      obstacle_bbox_info: obstacle_bbox/obstacle_bbox_info

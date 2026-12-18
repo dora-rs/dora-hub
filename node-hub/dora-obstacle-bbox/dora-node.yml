@@ -1,0 +1,26 @@
+apiVersion: 1
+name: dora-obstacle-bbox
+namespace: dora-rs
+description: Oriented bounding box and obstacle list per point cluster for lidar perception (DWA / planning ready).
+categories: [filter]
+keywords: [lidar, pointcloud, obstacle, bounding-box, obb, clustering, dwa, moveit2]
+runtime: cpp
+entrypoint: build/obstacle_bbox_node
+build: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel
+dora: ">=1.1.0,<2"
+platforms: [linux-x86_64, windows-x86_64]
+inputs:
+  clustered_pointcloud:
+    description: Raw binary frame (no registered dora type) - little-endian double timestamp + uint32 point_count + float x/y/z/w points, meters; w is the 0-based cluster index, i.e. exactly the clustered_pointcloud emitted by dora-euclidean-cluster.
+outputs:
+  ObstacleList:
+    description: Raw UTF-8 JSON text (no registered dora type) - obstacle list schema 1.0.0 with version/header/units/count and per obstacle id, cluster_id, shape, dimensions (l/w/h, meters), pose {frame_id, position, orientation quaternion, yaw}, footprint, bbox_corners, centroid, radius and quality {point_count, fill_ratio, score, status, flags}. Published every frame, possibly empty.
+  obstacle_bbox_info:
+    description: Raw UTF-8 JSON text (no registered dora type) - per-frame diagnostics (input/cluster/obstacle counts, filtered counts, quality flag counts, obb_ms and total_ms).
+example: |
+  - id: obstacle_bbox
+    path: ../build/obstacle_bbox_node
+    args: ../config/obstacle_bbox.json
+    inputs:
+      clustered_pointcloud: euclidean_cluster/clustered_pointcloud
+    outputs: [ObstacleList, obstacle_bbox_info]

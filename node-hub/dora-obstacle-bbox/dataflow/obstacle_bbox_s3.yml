@@ -1,0 +1,31 @@
+# 场景 3：稀疏远目标 + 过滤分支（pilot-1/tests/scenarios/scenario_03_sparse_and_filter.txt）
+#
+# 4 个簇：近距车（保留）、20 m 长的超大簇（按 max_length 过滤）、
+# 49.2 m 的远距稀疏目标（保留，但带 sparse + truncated 质量标识）、6 点噪声（按
+# min_cluster_points 过滤）。
+#
+#   dora run dataflow/obstacle_bbox_s3.yml
+nodes:
+  - id: cluster_replay
+    path: ../build/cluster_replay
+    args: ../pilot-1/tests/scenarios/scenario_03_sparse_and_filter.txt 10 3
+    outputs:
+      - clustered_pointcloud
+
+  - id: obstacle_bbox
+    path: ../build/obstacle_bbox_node
+    args: ../config/obstacle_bbox.json
+    inputs:
+      clustered_pointcloud: cluster_replay/clustered_pointcloud
+    outputs:
+      - ObstacleList
+      - obstacle_bbox_info
+
+  - id: obstacle_sink
+    path: ../build/obstacle_sink
+    # 真值：0 车 @ (13, 2) 4.5x1.9x1.6 yaw 15；2 远距稀疏目标 @ (49.2, -3) 1.2x0.4x0.6。
+    # 远距目标只有 ~21 点，yaw 不可观测：容差 999° 表示不判定朝向。
+    args: sink_output/s3 --expect-frames 3 --expect-obstacles 2 --expect-frame-id lidar --expect-filtered-small 1 --expect-filtered-size 1 --expect-sparse 1 --expect-truncated 1 --expect-thin 0 --expect-obstacle 0,13.0,2.0,0.8,4.5,1.9,1.6,15,valid --expect-obstacle 2,49.2,-3.0,0.3,1.2,0.4,0.6,0,degraded,0.8,0.5,999 --tol-pos 0.15 --tol-size 0.20 --tol-yaw-deg 8 --max-avg-ms 100
+    inputs:
+      ObstacleList: obstacle_bbox/ObstacleList
+      obstacle_bbox_info: obstacle_bbox/obstacle_bbox_info

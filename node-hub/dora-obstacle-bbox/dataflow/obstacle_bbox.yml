@@ -1,0 +1,42 @@
+# 与 euclidean_cluster 串联的编排示例（参考编排，需要上游节点产物）。
+#
+# 本工程自带的 4 组可运行场景见 dataflow/obstacle_bbox_s{1,2,3,4}.yml
+# （cluster_replay → obstacle_bbox → obstacle_sink，一条 `dora run` 跑通）。
+# 本文件演示在真实链路里的接法：euclidean_cluster 的 `clustered_pointcloud` 直接接到
+# 本节点的 `clustered_pointcloud`（两者逐字节同格式：12 字节帧头 + 每点 4 x float，
+# w 为 0 起的簇编号）。
+#
+#   dora run dataflow/obstacle_bbox.yml
+#
+# 下游订阅（示例，节点不在本工程内）：
+#   - DWA：inputs: obstacle_list: obstacle_bbox/ObstacleList
+#          用 footprint（4 个底面角点）+ radius 做膨胀/避障代价；
+#   - dora-moveit2 规划场景：inputs: obstacle_list: obstacle_bbox/ObstacleList
+#          逐目标映射为 moveit_msgs/CollisionObject { id, header, pose,
+#          primitives[0].type=BOX, primitives[0].dimensions=[x,y,z] }。
+nodes:
+  - id: rslidar_driver
+    # 外部节点占位：换成真实雷达驱动（本工程不含）。这里声明出来只是为了
+    # `dora validate dataflow/obstacle_bbox.yml` 的拓扑校验能通过。
+    path: ../build/rslidar_driver
+    outputs:
+      - pointcloud
+
+  - id: euclidean_cluster
+    # 换成你所在仓库里 euclidean_cluster 的构建产物（dora-hub 里是 build/euclidean_cluster_node）。
+    path: ../build/euclidean_cluster_node
+    args: ../config/euclidean_cluster.json
+    inputs:
+      pointcloud: rslidar_driver/pointcloud
+    outputs:
+      - LidarRawObject
+      - clustered_pointcloud
+
+  - id: obstacle_bbox
+    path: ../build/obstacle_bbox_node
+    args: ../config/obstacle_bbox.json
+    inputs:
+      clustered_pointcloud: euclidean_cluster/clustered_pointcloud
+    outputs:
+      - ObstacleList
+      - obstacle_bbox_info

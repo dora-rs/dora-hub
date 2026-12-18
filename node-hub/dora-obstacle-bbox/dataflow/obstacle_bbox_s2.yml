@@ -1,0 +1,30 @@
+# 场景 2：多目标 + 不同距离/朝向（pilot-1/tests/scenarios/scenario_02_multi_obstacles.txt）
+#
+# 4 个目标：正前方车辆（12 m）、右前方车辆（20 m，yaw 75°）、行人（6.5 m）、
+# 墙面（17 m，6.0 x 0.4 m）。一条命令校验障碍物列表与逐目标几何真值：
+#
+#   dora run dataflow/obstacle_bbox_s2.yml
+nodes:
+  - id: cluster_replay
+    path: ../build/cluster_replay
+    args: ../pilot-1/tests/scenarios/scenario_02_multi_obstacles.txt 10 3
+    outputs:
+      - clustered_pointcloud
+
+  - id: obstacle_bbox
+    path: ../build/obstacle_bbox_node
+    args: ../config/obstacle_bbox.json
+    inputs:
+      clustered_pointcloud: cluster_replay/clustered_pointcloud
+    outputs:
+      - ObstacleList
+      - obstacle_bbox_info
+
+  - id: obstacle_sink
+    path: ../build/obstacle_sink
+    # 真值：0 车 @ (12, 3.5) 4.5x1.9x1.6 yaw 0；1 车 @ (20, -6) 4.4x1.8x1.55 yaw 60；
+    #       2 行人 @ (6.5, 3) 0.6x0.45x1.75 yaw 0；3 墙 @ (17, 6.5) 6.0x0.4x2.4 yaw 10
+    args: sink_output/s2 --expect-frames 3 --expect-obstacles 4 --expect-frame-id lidar --expect-filtered-small 0 --expect-filtered-size 0 --expect-sparse 0 --expect-truncated 0 --expect-thin 0 --expect-obstacle 0,12.0,3.5,0.8,4.5,1.9,1.6,0,valid --expect-obstacle 1,20.0,-6.0,0.775,4.4,1.8,1.55,60,valid --expect-obstacle 2,6.5,3.0,0.875,0.6,0.45,1.75,0,valid --expect-obstacle 3,17.0,6.5,1.2,6.0,0.4,2.4,10,valid --tol-pos 0.15 --tol-size 0.20 --tol-yaw-deg 8 --max-avg-ms 100
+    inputs:
+      ObstacleList: obstacle_bbox/ObstacleList
+      obstacle_bbox_info: obstacle_bbox/obstacle_bbox_info

@@ -1,0 +1,32 @@
+# 场景 1：单个近距车辆（pilot-1/tests/scenarios/scenario_01_single_car.txt）
+#
+# 点簇离线回放 → 包围盒/朝向估计 → 障碍物列表落盘与 dora 内断言。
+# 一条命令跑通并把结果写到 dataflow/sink_output/s1/：
+#
+#   dora run dataflow/obstacle_bbox_s1.yml
+#
+# obstacle_sink 会在数据流结束时按下面 args 里的期望值自检并打印 RESULT: PASS|FAIL。
+nodes:
+  - id: cluster_replay
+    path: ../build/cluster_replay
+    # <点簇文件> [rate_hz] [loops]
+    args: ../pilot-1/tests/scenarios/scenario_01_single_car.txt 10 3
+    outputs:
+      - clustered_pointcloud
+
+  - id: obstacle_bbox
+    path: ../build/obstacle_bbox_node
+    args: ../config/obstacle_bbox.json
+    inputs:
+      clustered_pointcloud: cluster_replay/clustered_pointcloud
+    outputs:
+      - ObstacleList
+      - obstacle_bbox_info
+
+  - id: obstacle_sink
+    path: ../build/obstacle_sink
+    # <输出目录> [断言...]；真值：4.5 x 1.9 x 1.6 m @ (8, 2)，yaw 30°
+    args: sink_output/s1 --expect-frames 3 --expect-obstacles 1 --expect-frame-id lidar --expect-filtered-small 0 --expect-filtered-size 0 --expect-sparse 0 --expect-truncated 0 --expect-thin 0 --expect-obstacle 0,8.0,2.0,0.8,4.5,1.9,1.6,30,valid --tol-pos 0.15 --tol-size 0.20 --tol-yaw-deg 8 --max-avg-ms 100
+    inputs:
+      ObstacleList: obstacle_bbox/ObstacleList
+      obstacle_bbox_info: obstacle_bbox/obstacle_bbox_info

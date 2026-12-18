@@ -1,0 +1,19 @@
+# 编译产物与运行产物：一律不入库（场景数据 pilot-1/tests/scenarios/*.txt 除外）
+build/
+build_dev/
+dataflow/out/
+dataflow/sink_output/
+pilot-1/tests/logs/
+third_party/dora/
+
+# 本机构建/链接产物
+*.o
+*.obj
+*.a
+*.lib
+*.dll
+*.dylib
+*.so
+*.exe
+*.pdb
+*.ilk

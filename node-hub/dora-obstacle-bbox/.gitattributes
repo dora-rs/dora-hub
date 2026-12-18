@@ -1,0 +1,5 @@
+# 脚本换行与二进制标记：保证 Linux clone 出来 .sh 可直接执行、场景数据不被转换
+*.sh text eol=lf
+*.ps1 text eol=crlf
+*.bin -text
+*.txt text eol=lf

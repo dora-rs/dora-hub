@@ -1,0 +1,33 @@
+# 场景 4：密集杂波 + 质量降级（pilot-1/tests/scenarios/scenario_04_dense_clutter.txt）
+#
+# 4 个目标：两台车（yaw 45° / 100°）、一个 0.9 x 0.85 m 的近方箱体、一根 0.3 x 0.3 m
+# 的立杆。近方箱体与立杆在 XY 上近似各向同性（yaw 不可观测），应带 degenerate_yaw
+# 标识并降级为 degraded。
+#
+#   dora run dataflow/obstacle_bbox_s4.yml
+nodes:
+  - id: cluster_replay
+    path: ../build/cluster_replay
+    args: ../pilot-1/tests/scenarios/scenario_04_dense_clutter.txt 10 3
+    outputs:
+      - clustered_pointcloud
+
+  - id: obstacle_bbox
+    path: ../build/obstacle_bbox_node
+    args: ../config/obstacle_bbox.json
+    inputs:
+      clustered_pointcloud: cluster_replay/clustered_pointcloud
+    outputs:
+      - ObstacleList
+      - obstacle_bbox_info
+
+  - id: obstacle_sink
+    path: ../build/obstacle_sink
+    # 真值：0 车 @ (7.5, -2.5) 4.5x1.9x1.6 yaw 45；1 车 @ (16, 4) 4.6x1.9x1.6 yaw 65；
+    #       2 箱体 @ (5, 2.2) 0.9x0.85x0.9 yaw 20（正对立面，只看到一个面 → thin）；
+    #       3 立杆 @ (10, -5) 0.3x0.3x2.5（方截面，yaw 任意）。
+    # 2/3 的 yaw 对盒子本身无意义，容差 999° 表示不判定朝向。
+    args: sink_output/s4 --expect-frames 3 --expect-obstacles 4 --expect-frame-id lidar --expect-filtered-small 0 --expect-filtered-size 0 --expect-sparse 0 --expect-truncated 0 --expect-thin 1 --expect-obstacle 0,7.5,-2.5,0.8,4.5,1.9,1.6,45,valid --expect-obstacle 1,16.0,4.0,0.8,4.6,1.9,1.6,65,valid --expect-obstacle 2,4.58,2.05,0.45,0.85,0.10,0.90,20,degraded,0.15,0.20,999 --expect-obstacle 3,10.0,-5.0,1.25,0.3,0.3,2.5,0,valid,0.15,0.20,999 --tol-pos 0.15 --tol-size 0.20 --tol-yaw-deg 8 --max-avg-ms 100
+    inputs:
+      ObstacleList: obstacle_bbox/ObstacleList
+      obstacle_bbox_info: obstacle_bbox/obstacle_bbox_info
