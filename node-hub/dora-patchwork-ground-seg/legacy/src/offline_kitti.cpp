@@ -8,7 +8,7 @@
 // dora 侧的验收在 pilot-1/tests 的 dataflow 里完成。
 
 #include <iostream>
-// For disable PCL complile lib, to use PointXYZIR
+// For disable PCL compile lib, to use PointXYZIR
 #define PCL_NO_PRECOMPILE
 
 // [ROS] #include <ros/ros.h>

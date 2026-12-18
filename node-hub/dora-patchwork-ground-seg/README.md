@@ -70,7 +70,9 @@ dora-patchwork-ground-seg/
 
 核心算法没有被改动：`include/patchworkpp/patchworkpp.hpp` 与 `utils.hpp` 是上游文件的逐行副本，
 唯一的增加是一个纯赋值的配置结构（`struct Config` + `configure()`，约 50 行，全部是成员赋值），
-不改变任何判定流程、判定顺序或 CZM 分区分环几何（`min_range`/`max_range` 不开放配置）。
+以及三处拼写修正（构造函数里 `printf("Initializing PatchWork++...")` 的字符串和两条注释里的
+`underscore` / `visualization`，都不改变任何数值、判定流程、判定顺序或 CZM 分区分环几何
+（`min_range`/`max_range` 不开放配置）。
 
 `include/compat` 只实现了核心实际用到的 PCL 子集：
 `pcl::PointCloud`、`pcl::PointXYZI`、`pcl::PointXYZINormal`、`pcl::computeMeanAndCovarianceMatrix`

@@ -68,7 +68,7 @@ class Operator:
             # points = pointdata_raw
             print("==========================================================\n")
             '''
-            # create a virtual PointCloud2 message for testing the programm
+            # create a virtual PointCloud2 message for testing the program
             points=np.array([[10.0, 10.0, 10.0],[5.0, 5.0, 5.0],[3.0, 3.0, 3.0]])
             # print(np.asarray(points, np.float32).tostring())
             '''

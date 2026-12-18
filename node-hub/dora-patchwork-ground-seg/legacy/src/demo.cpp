@@ -8,7 +8,7 @@
 // 与 ROS 相关的内容（ros/ros.h、sensor_msgs、pcl_conversions、ros::Publisher 等）
 // 在该文件里原本就是注释状态，这里原样保留。
 #include <iostream>
-// For disable PCL complile lib, to use PointXYZIR
+// For disable PCL compile lib, to use PointXYZIR
 #define PCL_NO_PRECOMPILE
 
 extern "C"
@@ -113,7 +113,7 @@ int run(void *dora_context)
                      << "\033[0m"<<endl;
                 struct timeval tv;
                 gettimeofday(&tv, NULL);
-                cout << "The local" <<"  local_cnt: " <<local_cnt<<" recived data time: " << tv.tv_sec <<","<< tv.tv_usec/1000.0f<<" ms " 
+                cout << "The local" <<"  local_cnt: " <<local_cnt<<" received data time: " << tv.tv_sec <<","<< tv.tv_usec/1000.0f<<" ms " 
                         << endl;
                 local_cnt++;
 

@@ -8,7 +8,7 @@
 // + apps/ground_segmentation_s*.yml。
 
 #include <iostream>
-// For disable PCL complile lib, to use PointXYZIR
+// For disable PCL compile lib, to use PointXYZIR
 #define PCL_NO_PRECOMPILE
 
 // [ROS] #include <ros/ros.h>

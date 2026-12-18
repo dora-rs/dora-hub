@@ -131,5 +131,5 @@ dora run dataflow/ground_segmentation_s4.yml    # 10° 下坡 + 坡面目标
 - 不做非 dora 的离线验证（不跑 PCL 的 demo、不做离线 KITTI 评估）；
 - 不复用上游的 ROS 端、RViz 可视化与 `rosbag` 流程（相关代码在 `legacy/` 里以注释形式保留，
   不参与构建）；
-- 不修改 Patchwork++ 的分割算法：核心头文件与上游逐行一致，只有一处新增的配置入口
-  （见 `README.md` 的“与上游的差异”）。
+- 不修改 Patchwork++ 的分割算法：核心头文件与上游逐行一致（仅修正了 3 处拼写），
+  只有一处新增的配置入口（见 `README.md` 的“与上游的差异”）。

@@ -68,7 +68,7 @@ public:
 
     PatchWorkpp(){
         // Init ROS related
-        printf("Inititalizing PatchWork++...");
+        printf("Initializing PatchWork++...");
 
 
 
@@ -259,7 +259,7 @@ public:
 
 private:
 
-    // Every private member variable is written with the undescore("_") in its end.
+    // Every private member variable is written with the underscore("_") in its end.
 
     //ros::NodeHandle node_handle_;
 
@@ -367,7 +367,7 @@ private:
             pcl::PointCloud<PointT> &init_seeds, double th_seed);
 
     /***
-     * For visulization of Ground Likelihood Estimation
+     * For visualization of Ground Likelihood Estimation
      */
     // geometry_msgs::PolygonStamped set_polygons(int zone_idx, int r_idx, int theta_idx, int num_split);
 
