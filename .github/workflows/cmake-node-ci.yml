@@ -9,6 +9,8 @@ on:
       - "node-hub/dora-euclidean-cluster/**"
       - "node-hub/dora-time-align/**"
       - "examples/dora-time-align/**"
+      - "node-hub/dora-lidar-distortion/**"
+      - "examples/dora-lidar-distortion/**"
       - ".github/workflows/cmake-node-ci.yml"
   push:
     branches:
@@ -17,6 +19,8 @@ on:
       - "node-hub/dora-euclidean-cluster/**"
       - "node-hub/dora-time-align/**"
       - "examples/dora-time-align/**"
+      - "node-hub/dora-lidar-distortion/**"
+      - "examples/dora-lidar-distortion/**"
       - ".github/workflows/cmake-node-ci.yml"
   workflow_dispatch:
 
@@ -120,3 +124,61 @@ jobs:
             dora validate --offline --strict-types "$flow"
             dora run --stop-after 5s "$flow"
           done
+
+  dora-lidar-distortion:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      NODE: node-hub/dora-lidar-distortion
+      EX: examples/dora-lidar-distortion
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build and test the standalone C++17 library
+        run: |
+          cmake -S "$NODE" -B "$NODE/build/core-only" -DCMAKE_BUILD_TYPE=Release \
+            -DDISTORTION_BUILD_NODE=OFF -DBUILD_TESTING=ON
+          cmake --build "$NODE/build/core-only" --parallel 2
+          ctest --test-dir "$NODE/build/core-only" --output-on-failure --no-tests=error
+
+      - name: Install Arrow 18 and Dora 1.2.0 for Linux x86_64
+        working-directory: ${{ runner.temp }}
+        run: |
+          arrow=https://packages.apache.org/artifactory/api/download/arrow/ubuntu/pool/noble/main/a/apache-arrow
+          release=https://github.com/dora-rs/dora/releases/download/v1.2.0
+          curl -fsSL --retry 3 "$arrow/libarrow-dev_18.0.0-1_amd64.deb" -o dev.deb
+          curl -fsSL --retry 3 "$arrow/libarrow1800_18.0.0-1_amd64.deb" -o runtime.deb
+          curl -fsSL --retry 3 "$release/dora-libraries-cpp-x86_64-unknown-linux-gnu.tar.gz" -o sdk.tar.gz
+          curl -fsSL --retry 3 "$release/dora-cli-x86_64-unknown-linux-gnu.tar.gz" -o cli.tar.gz
+          sha256sum --check <<'HASHES'
+          2728eff1bd4b467c861a88775044e9fb7b6a6b02615a5944fc24338828266328  dev.deb
+          a2176053840fed877123b2072e9444582c61bccf504e9212f8eacb429da3392d  runtime.deb
+          6b8e26a9f60629b9c3d505ec36f54796cf8eca30352b97bba8ee50a13b225688  sdk.tar.gz
+          ba28decf95f0de9d0d242e1e3630e499afc6b59c1c31f00343b94240a7a60fb6  cli.tar.gz
+          HASHES
+          sudo apt-get update
+          sudo apt-get install -y ./dev.deb ./runtime.deb nlohmann-json3-dev
+          mkdir sdk cli
+          tar xzf sdk.tar.gz -C sdk --strip-components=1
+          tar xzf cli.tar.gz -C cli --strip-components=1
+          echo "$RUNNER_TEMP/cli" >> "$GITHUB_PATH"
+          echo "DORA_CPP_ROOT=$RUNNER_TEMP/sdk" >> "$GITHUB_ENV"
+
+      - name: Build node, test Arrow and validate manifest
+        run: |
+          cmake -S "$NODE" -B "$NODE/build" -DCMAKE_BUILD_TYPE=Release \
+            -DDISTORTION_BUILD_EXAMPLES=ON -DBUILD_TESTING=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+          cmake --build "$NODE/build" --parallel 2
+          ctest --test-dir "$NODE/build" --output-on-failure --no-tests=error
+          dora validate --node-manifest "$NODE/dora-node.yml"
+
+      - name: Check rotation and recovery after missing point times
+        run: |
+          export DISTORTION_EVIDENCE_DIR
+          DISTORTION_EVIDENCE_DIR=$(mktemp -d)
+          for flow in dataflow.yml missing-time.yml; do
+            dora validate --offline --strict-types "$EX/$flow"
+            timeout -k 5s 60s dora run "$EX/$flow"
+            test -s "$DISTORTION_EVIDENCE_DIR/$flow.ok"
+          done
+          python3 "$EX/plot.py" "$DISTORTION_EVIDENCE_DIR"

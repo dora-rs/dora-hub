@@ -1,0 +1,33 @@
+nodes:
+  - id: source
+    path: ../../node-hub/dora-lidar-distortion/build/distortion-example
+    args: source missing-time
+    outputs: [cloud, point_time, imu]
+    output_types:
+      cloud: "std/media/v1/PointCloud[fields=xyzi]"
+
+  - id: distortion
+    path: ../../node-hub/dora-lidar-distortion/build/dora-lidar-distortion
+    inputs:
+      cloud: {source: source/cloud, queue_policy: backpressure, queue_size: 8}
+      point_time: {source: source/point_time, queue_policy: backpressure, queue_size: 8}
+      imu: {source: source/imu, queue_policy: backpressure, queue_size: 256}
+    outputs: [cloud, diag]
+    input_types:
+      cloud: "std/media/v1/PointCloud[fields=xyzi]"
+    output_types:
+      cloud: "std/media/v1/PointCloud[fields=xyzi]"
+    env:
+      LIDAR_FRAME: rslidar
+      IMU_FRAME: imu_link
+      Q_LIDAR_FROM_IMU_XYZW: "0,0,0,1"
+      WAIT_MS: "200"
+
+  - id: check
+    path: ../../node-hub/dora-lidar-distortion/build/distortion-example
+    args: check missing-time
+    inputs:
+      cloud: {source: distortion/cloud, queue_policy: backpressure, queue_size: 8}
+      diag: {source: distortion/diag, queue_policy: backpressure, queue_size: 32}
+    input_types:
+      cloud: "std/media/v1/PointCloud[fields=xyzi]"

@@ -1,0 +1,52 @@
+apiVersion: 1
+name: dora-lidar-distortion
+namespace: dora-rs
+description: "使用逐点时间和 IMU 角速度，将 XYZI 点云旋转补偿到扫描起点的雷达系。"
+categories: [transform]
+keywords: [lidar, imu, point-cloud, distortion]
+runtime: cpp
+entrypoint: build/dora-lidar-distortion
+build: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 2
+dora: "=1.2.0"
+platforms: [linux-x86_64]
+inputs:
+  cloud:
+    required: true
+    type: "std/media/v1/PointCloud[fields=xyzi]"
+    description: "单行 Struct，points 为小端 Float32 XYZI，stamp_ns 为扫描起点。"
+  point_time:
+    required: true
+    description: "v1 无空值 Int64[N]，按原点序给出相对起点的纳秒偏移，point_time_version 为整数 1，与 cloud 同键。"
+  imu:
+    required: true
+    description: "v1 UInt8[48]，六个小端 Float64 依次为角速度 xyz (rad/s) 和加速度 xyz (m/s²)，时间为采集时刻。"
+outputs:
+  cloud:
+    type: "std/media/v1/PointCloud[fields=xyzi]"
+    description: "v1 扫描起点雷达系点云，保留采集时间、尺寸、点序及强度。"
+  diag:
+    description: "v1 UInt8 数组承载 UTF-8 JSON，独立 Header，frame_id 为 none。"
+env:
+  LIDAR_FRAME: {type: string, description: "雷达坐标系名，必填。"}
+  IMU_FRAME: {type: string, description: "IMU 坐标系名，必填。"}
+  Q_LIDAR_FROM_IMU_XYZW: {type: string, description: "IMU 到雷达的单位四元数 x,y,z,w，必填。"}
+  MAX_SCAN_MS: {type: string, default: "200", description: "最大逐点时间偏移，毫秒。"}
+  MAX_IMU_GAP_MS: {type: string, default: "20", description: "原始相邻 IMU 最大间隔，毫秒。"}
+  WAIT_MS: {type: string, default: "200", description: "从首个帧分量起的等待上限，毫秒。"}
+  QUEUE_FRAMES: {type: string, default: "8", description: "待配对键数上限。"}
+  MAX_IMU_SAMPLES: {type: string, default: "4096", description: "IMU 样本数上限。"}
+  QUEUE_BYTES: {type: string, default: "67108864", description: "排队数据字节上限。"}
+  DIAG_EVERY_MS: {type: string, default: "1000", description: "周期统计间隔，毫秒。"}
+example: |
+  - id: distortion
+    path: build/dora-lidar-distortion
+    build: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 2
+    inputs:
+      cloud: {source: source/cloud, queue_policy: backpressure}
+      point_time: {source: source/point_time, queue_policy: backpressure}
+      imu: {source: source/imu, queue_policy: backpressure}
+    outputs: [cloud, diag]
+    env:
+      LIDAR_FRAME: rslidar
+      IMU_FRAME: imu_link
+      Q_LIDAR_FROM_IMU_XYZW: "0,0,0,1"
