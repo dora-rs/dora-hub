@@ -112,13 +112,10 @@ def process_depth_event(
     stamp_ns = extract_stamp_ns(in_meta)
     frame_id = str(in_meta.get("frame_id") or base_cfg.frame_id)
 
-    # Stage candidate dynamic intrinsics inside error handler; commit ONLY if this frame is accepted
-    active_converter = converter
+    # Validate candidate dynamic intrinsics first without allocating ray tables
     try:
         cand = converter.parse_intrinsics_from_metadata(in_meta)
-        if cand is not None:
-            active_converter = converter.build_staged_converter(cand)
-    except ValueError as exc:
+    except (ValueError, TypeError, OverflowError) as exc:
         rsn = f"invalid_metadata_intrinsics: {exc}"
         out_meta = header_builder.build(
             stamp_ns=stamp_ns,
@@ -143,15 +140,22 @@ def process_depth_event(
         )
         return empty_arr, out_meta, "rejected", rsn
 
-    cfg = active_converter.config
+    # Validate depth payload length & dimensions BEFORE allocating staged ray tables
+    target_w = cand[4] if cand is not None else base_cfg.width
+    target_h = cand[5] if cand is not None else base_cfg.height
     try:
         depth_m, src_dtype = decode_depth(
             value,
             in_meta,
-            fallback_width=cfg.width,
-            fallback_height=cfg.height,
-            depth_scale=cfg.depth_scale,
+            fallback_width=target_w,
+            fallback_height=target_h,
+            depth_scale=base_cfg.depth_scale,
         )
+        if depth_m.shape != (target_h, target_w):
+            raise ValueError(
+                f"Depth resolution mismatch: input is {depth_m.shape[1]}x{depth_m.shape[0]}, "
+                f"expected {target_w}x{target_h}"
+            )
     except Exception as exc:
         validity = "missing" if "Empty" in str(exc) else "rejected"
         rsn = f"depth_decode_error: {exc}"
@@ -172,11 +176,43 @@ def process_depth_event(
         )
         empty_arr = encode_pointcloud_xyz(
             np.empty((0, 3), dtype=np.float32),
-            output_format=cfg.output_format,
+            output_format=base_cfg.output_format,
             seq=out_meta["header_seq"],
             stamp_ns=stamp_ns,
         )
         return empty_arr, out_meta, validity, rsn
+
+    # Allocate staged ray tables ONLY after payload dimensions are verified; commit ONLY on accepted ok frames
+    active_converter = converter
+    if cand is not None:
+        try:
+            active_converter = converter.build_staged_converter(cand)
+        except ValueError as exc:
+            rsn = f"invalid_metadata_intrinsics: {exc}"
+            out_meta = header_builder.build(
+                stamp_ns=stamp_ns,
+                frame_id=frame_id,
+                validity="rejected",
+                reason=rsn,
+                extra={
+                    "primitive": "points3d",
+                    "point_fields": "xyz",
+                    "units": "m",
+                    "valid_point_count": 0,
+                    "invalid_depth_count": 0,
+                    "total_pixels": 0,
+                },
+                in_meta=in_meta,
+            )
+            empty_arr = encode_pointcloud_xyz(
+                np.empty((0, 3), dtype=np.float32),
+                output_format=base_cfg.output_format,
+                seq=out_meta["header_seq"],
+                stamp_ns=stamp_ns,
+            )
+            return empty_arr, out_meta, "rejected", rsn
+
+    cfg = active_converter.config
 
     color_img: np.ndarray | None = None
     color_enc = "bgr8"

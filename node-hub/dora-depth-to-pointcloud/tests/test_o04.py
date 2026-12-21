@@ -723,3 +723,110 @@ def test_o04_tiny_positive_float32_underflow_focal_and_overflow_rays_rejected() 
     assert res.valid_points == 1
     assert res.nonfinite_count == 3
     assert bool(np.all(np.isfinite(res.points_xyz)))
+
+
+def test_o04_nonfinite_fractional_and_oversized_metadata_dims_rejected_before_lut_alloc(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from collections import deque
+
+    import pyarrow as pa
+
+    from dora_depth_to_pointcloud._common import (
+        HeaderBuilder,
+        decode_pointcloud_xyz,
+        validate_header,
+    )
+    from dora_depth_to_pointcloud.main import process_depth_event
+
+    cfg = DepthToPointCloudConfig.from_dict(
+        {
+            "width": 2,
+            "height": 2,
+            "fx": 100.0,
+            "fy": 100.0,
+            "cx": 1.0,
+            "cy": 1.0,
+            "allow_metadata_intrinsics": True,
+        }
+    )
+    conv = DepthToPointCloudConverter(cfg)
+    hb = HeaderBuilder(
+        source="o04_depth_to_pointcloud", default_frame_id="camera_depth_optical_frame"
+    )
+    depth_mm = pa.array([1500, 1500, 1500, 1500], type=pa.uint16())
+
+    lut_calls = 0
+    orig_build = DepthToPointCloudConverter._build_ray_lut
+
+    def _counting_build(*args: object, **kwargs: object) -> tuple[np.ndarray, np.ndarray]:
+        nonlocal lut_calls
+        lut_calls += 1
+        return orig_build(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(DepthToPointCloudConverter, "_build_ray_lut", staticmethod(_counting_build))
+
+    # 1. Non-finite (inf, -inf, nan), fractional (2.5), boolean, and non-positive dims -> rejected (never OverflowError)
+    for idx, bad_dims in enumerate(
+        [
+            {"width": float("inf"), "height": 2},
+            {"width": float("-inf"), "height": 2},
+            {"width": float("nan"), "height": 2},
+            {"width": 2, "height": float("inf")},
+            {"width": 2.5, "height": 2},
+            {"width": 2, "height": 2.5},
+            {"width": "2.5", "height": 2},
+            {"width": True, "height": 2},
+            {"width": 0, "height": 2},
+        ]
+    ):
+        p_bad, m_bad, v_bad, r_bad = process_depth_event(
+            depth_mm, {"stamp_ns": 1_000_000_000 + idx, **bad_dims}, conv, hb, deque()
+        )
+        assert v_bad == "rejected" and m_bad["validity"] == "rejected"
+        assert len(p_bad) == 0 and "invalid_metadata_intrinsics" in r_bad
+        assert validate_header(m_bad) == []
+
+    # 2. Oversized valid-integer dimensions whose product mismatches payload length -> rejected BEFORE LUT alloc!
+    p_big, m_big, v_big, r_big = process_depth_event(
+        depth_mm,
+        {"stamp_ns": 1_000_000_100, "width": 100_000, "height": 100_000},
+        conv,
+        hb,
+        deque(),
+    )
+    assert v_big == "rejected" and len(p_big) == 0 and "size mismatch" in r_big
+    assert validate_header(m_big) == []
+    assert lut_calls == 0, "Ray LUT must never be allocated before payload length is verified"
+
+    # 3. Follow-up valid metadata-free frame still runs cleanly using original 2x2 calibration (fx=100)
+    p_ok, m_ok, v_ok, _ = process_depth_event(
+        depth_mm, {"stamp_ns": 1_000_000_200}, conv, hb, deque()
+    )
+    assert v_ok == "ok" and m_ok["valid_point_count"] == 4 and validate_header(m_ok) == []
+    assert conv.config.width == 2 and conv.config.height == 2 and conv.config.fx == 100.0
+    pts, _, _ = decode_pointcloud_xyz(p_ok, m_ok)
+    assert np.allclose(pts[0], [-0.015, -0.015, 1.5], atol=1e-6)
+
+    # 4. With allow_metadata_intrinsics=False, non-finite/fractional/same-count mismatched dims are also rejected
+    fixed_conv = DepthToPointCloudConverter(
+        DepthToPointCloudConfig.from_dict(
+            {
+                "width": 4,
+                "height": 4,
+                "fx": 100.0,
+                "fy": 100.0,
+                "cx": 2.0,
+                "cy": 2.0,
+                "allow_metadata_intrinsics": False,
+            }
+        )
+    )
+    depth_16 = pa.array([1500] * 16, type=pa.uint16())
+    for bad_fixed in (
+        {"stamp_ns": 1_000_000_300, "width": float("inf"), "height": 4},
+        {"stamp_ns": 1_000_000_301, "width": 4.5, "height": 4},
+        {"stamp_ns": 1_000_000_302, "width": 8, "height": 2},
+    ):
+        pf, mf, vf, _ = process_depth_event(depth_16, bad_fixed, fixed_conv, hb, deque())
+        assert vf == "rejected" and len(pf) == 0 and validate_header(mf) == []

@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 
 from dora_depth_to_pointcloud._common.config import normalize_camera_intrinsics_config
+from dora_depth_to_pointcloud._common.schema import parse_positive_int
 
 OUTPUT_FORMATS: tuple[str, ...] = ("dora_xyz", "dora_xyzrgb", "dora_nav_xyzi")
 
@@ -41,13 +42,21 @@ class DepthToPointCloudConfig:
     @classmethod
     def from_dict(cls, cfg: dict[str, Any]) -> DepthToPointCloudConfig:
         cfg = normalize_camera_intrinsics_config(cfg)
-        width = int(cfg["width"])
-        height = int(cfg["height"])
+        try:
+            width = parse_positive_int(cfg["width"], name="width")
+            height = parse_positive_int(cfg["height"], name="height")
+        except ValueError as exc:
+            raise ValueError(f"Invalid dimensions: {exc}") from exc
         fx = float(cfg["fx"])
         fy = float(cfg["fy"])
         cx = float(cfg["cx"])
         cy = float(cfg["cy"])
-        stride = int(cfg.get("stride", 1))
+        try:
+            stride = parse_positive_int(cfg.get("stride", 1), name="stride")
+        except ValueError as exc:
+            raise ValueError(
+                f"stride must be in [1, min(width, height)], got {cfg.get('stride')!r}"
+            ) from exc
         depth_scale = float(cfg.get("depth_scale", 0.001))
         min_d = float(cfg.get("min_depth", 0.1))
         max_d = float(cfg.get("max_depth", 10.0))
@@ -147,9 +156,11 @@ class DepthToPointCloudConverter:
                 raise ValueError(
                     f"Invalid metadata camera_matrix: expected 9 values, got {k_flat!r}"
                 )
+            if any(isinstance(k_flat[i], bool) for i in (0, 4, 2, 5)):
+                raise ValueError(f"Invalid boolean in metadata camera_matrix: {k_flat!r}")
             try:
                 cand = (float(k_flat[0]), float(k_flat[4]), float(k_flat[2]), float(k_flat[5]))
-            except (TypeError, ValueError) as exc:
+            except (TypeError, ValueError, OverflowError) as exc:
                 raise ValueError(f"Non-numeric metadata camera_matrix: {exc}") from exc
             if not all(math.isfinite(v) for v in cand) or cand[0] <= 0 or cand[1] <= 0:
                 raise ValueError(f"Invalid metadata camera_matrix intrinsics: {cand}")
@@ -160,9 +171,11 @@ class DepthToPointCloudConverter:
                 focal = meta[focal_key]
                 if not isinstance(focal, (list, tuple)) or len(focal) < 2:
                     raise ValueError(f"Invalid metadata {focal_key}: {focal!r}")
+                if isinstance(focal[0], bool) or isinstance(focal[1], bool):
+                    raise ValueError(f"Invalid boolean in metadata {focal_key}: {focal!r}")
                 try:
                     cfx, cfy = float(focal[0]), float(focal[1])
-                except (TypeError, ValueError) as exc:
+                except (TypeError, ValueError, OverflowError) as exc:
                     raise ValueError(f"Non-numeric metadata {focal_key}: {exc}") from exc
                 if not (math.isfinite(cfx) and math.isfinite(cfy) and cfx > 0 and cfy > 0):
                     raise ValueError(f"Invalid metadata {focal_key}: {(cfx, cfy)}")
@@ -171,9 +184,11 @@ class DepthToPointCloudConverter:
                 pp = meta["principal_point"]
                 if not isinstance(pp, (list, tuple)) or len(pp) < 2:
                     raise ValueError(f"Invalid metadata principal_point: {pp!r}")
+                if isinstance(pp[0], bool) or isinstance(pp[1], bool):
+                    raise ValueError(f"Invalid boolean in metadata principal_point: {pp!r}")
                 try:
                     ccx, ccy = float(pp[0]), float(pp[1])
-                except (TypeError, ValueError) as exc:
+                except (TypeError, ValueError, OverflowError) as exc:
                     raise ValueError(f"Non-numeric metadata principal_point: {exc}") from exc
                 if not (math.isfinite(ccx) and math.isfinite(ccy)):
                     raise ValueError(f"Invalid metadata principal_point: {(ccx, ccy)}")
@@ -182,22 +197,26 @@ class DepthToPointCloudConverter:
         if ("width" in meta and meta["width"] is not None) or (
             "height" in meta and meta["height"] is not None
         ):
-            mw = meta.get("width", w)
-            mh = meta.get("height", h)
-            if isinstance(mw, bool) or isinstance(mh, bool):
-                raise ValueError(f"Invalid metadata dimensions: {mw!r}x{mh!r}")
-            try:
-                cw, ch = int(mw), int(mh)
-            except (TypeError, ValueError) as exc:
-                raise ValueError(f"Non-integer metadata dimensions: {exc}") from exc
-            if cw <= 0 or ch <= 0 or cfg.stride > cw or cfg.stride > ch:
+            mw = meta.get("width", w) if meta.get("width") is not None else w
+            mh = meta.get("height", h) if meta.get("height") is not None else h
+            cw = parse_positive_int(mw, name="metadata width")
+            ch = parse_positive_int(mh, name="metadata height")
+            if cfg.stride > cw or cfg.stride > ch:
                 raise ValueError(f"Invalid metadata dimensions {cw}x{ch} for stride={cfg.stride}")
             w, h = cw, ch
 
-        fx32, fy32 = np.float32(fx), np.float32(fy)
+        with np.errstate(divide="ignore", over="ignore", invalid="ignore"):
+            fx32, fy32 = np.float32(fx), np.float32(fy)
+            cx32, cy32 = np.float32(cx), np.float32(cy)
+            max_u = max(abs(np.float32(0) - cx32), abs(np.float32(w - 1) - cx32)) / fx32
+            max_v = max(abs(np.float32(0) - cy32), abs(np.float32(h - 1) - cy32)) / fy32
         if not (np.isfinite(fx32) and fx32 > 0 and np.isfinite(fy32) and fy32 > 0):
             raise ValueError(
                 f"Metadata focal lengths must remain finite and positive in float32: fx={fx}, fy={fy}"
+            )
+        if not (np.isfinite(max_u) and np.isfinite(max_v)):
+            raise ValueError(
+                f"Metadata focal lengths produce non-finite float32 normalized rays: fx={fx}, fy={fy}"
             )
         if (fx, fy, cx, cy, w, h) == (cfg.fx, cfg.fy, cfg.cx, cfg.cy, cfg.width, cfg.height):
             return None

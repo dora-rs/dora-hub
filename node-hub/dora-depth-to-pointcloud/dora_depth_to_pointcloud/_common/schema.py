@@ -240,6 +240,49 @@ def encode_image(image: np.ndarray, encoding: str = "bgr8") -> pa.Array:
     raise ValueError(f"Unsupported image encoding: {encoding}")
 
 
+def parse_positive_int(value: Any, *, name: str = "dimension") -> int:
+    """Strictly parse a finite positive integer, rejecting booleans, NaN/Inf, and fractions."""
+    if isinstance(value, bool):
+        raise ValueError(f"Invalid {name}: boolean value {value!r} is not allowed")
+    if isinstance(value, (int, np.integer)):
+        iv = int(value)
+    elif isinstance(value, (float, np.floating)):
+        fv = float(value)
+        if not math.isfinite(fv):
+            raise ValueError(f"Invalid {name}: non-finite value {value!r}")
+        if not fv.is_integer():
+            raise ValueError(f"Invalid {name}: non-integer value {value!r}")
+        iv = int(fv)
+    elif isinstance(value, str):
+        s = value.strip()
+        if not s:
+            raise ValueError(f"Invalid {name}: empty string")
+        try:
+            iv = int(s)
+        except ValueError as exc:
+            raise ValueError(f"Invalid {name}: non-integer string {value!r}") from exc
+    else:
+        raise ValueError(f"Invalid {name}: expected positive integer, got {value!r}")
+    if iv <= 0:
+        raise ValueError(f"Invalid {name}: must be positive, got {iv}")
+    return iv
+
+
+def _resolve_dimension(
+    meta: dict[str, Any],
+    key: str,
+    fallback: int | None,
+    *,
+    kind: str,
+) -> int:
+    """Resolve an image/depth dimension from metadata (strictly validated) or fallback."""
+    if key in meta and meta[key] is not None:
+        return parse_positive_int(meta[key], name=f"{kind} {key}")
+    if fallback is not None:
+        return parse_positive_int(fallback, name=f"{kind} {key}")
+    raise ValueError(f"Invalid {kind} dimensions: missing {key}")
+
+
 def decode_image(
     data: pa.Array | np.ndarray,
     metadata: dict[str, Any] | None = None,
@@ -292,12 +335,22 @@ def decode_image(
                 f"Unsupported decoded image layout shape={img.shape} (channels={ch}) "
                 f"for encoding='{encoding}'; expected 1-channel mono8 or 3-channel bgr8"
             )
+        if "width" in meta and meta["width"] is not None:
+            mw = parse_positive_int(meta["width"], name="image width")
+            if mw != int(img.shape[1]):
+                raise ValueError(
+                    f"Image dimension mismatch: metadata width={mw} != decoded width={img.shape[1]}"
+                )
+        if "height" in meta and meta["height"] is not None:
+            mh = parse_positive_int(meta["height"], name="image height")
+            if mh != int(img.shape[0]):
+                raise ValueError(
+                    f"Image dimension mismatch: metadata height={mh} != decoded height={img.shape[0]}"
+                )
         return img, out_enc
 
-    width = int(meta.get("width") or fallback_width or 0)
-    height = int(meta.get("height") or fallback_height or 0)
-    if width <= 0 or height <= 0:
-        raise ValueError(f"Invalid image dimensions: width={width}, height={height}")
+    width = _resolve_dimension(meta, "width", fallback_width, kind="image")
+    height = _resolve_dimension(meta, "height", fallback_height, kind="image")
 
     if encoding in ("bgr8", "rgb8"):
         expected = width * height * 3
@@ -343,6 +396,13 @@ def decode_depth(
         is_float_type = pa.types.is_floating(pa_type)
         if not (is_int_type or is_float_type):
             raise ValueError(f"Unsupported Arrow depth dtype: {pa_type}")
+        width = _resolve_dimension(meta, "width", fallback_width, kind="depth")
+        height = _resolve_dimension(meta, "height", fallback_height, kind="depth")
+        expected_elems = width * height
+        if len(data) != expected_elems:
+            raise ValueError(
+                f"Depth size mismatch: got {len(data)} elements, expected {expected_elems} ({width}x{height})"
+            )
         if data.null_count > 0:
             null_mask = data.is_null().to_numpy(zero_copy_only=False).astype(bool, copy=False)
             fill_val: Any = 0 if is_int_type else float("nan")
@@ -358,28 +418,30 @@ def decode_depth(
         is_float_type = bool(np.issubdtype(raw.dtype, np.floating))
         if not (is_int_type or is_float_type):
             raise ValueError(f"Unsupported depth dtype: {raw.dtype}")
+        width = _resolve_dimension(meta, "width", fallback_width, kind="depth")
+        height = _resolve_dimension(meta, "height", fallback_height, kind="depth")
+        expected_elems = width * height
+        if raw.size != expected_elems:
+            raise ValueError(
+                f"Depth size mismatch: got {raw.size} elements, expected {expected_elems} ({width}x{height})"
+            )
         dtype_name = str(raw.dtype)
 
-    width = int(meta.get("width") or fallback_width or 0)
-    height = int(meta.get("height") or fallback_height or 0)
-    if width <= 0 or height <= 0:
-        raise ValueError(f"Invalid depth dimensions: width={width}, height={height}")
-    if raw.size != width * height:
-        raise ValueError(
-            f"Depth size mismatch: got {raw.size} elements, expected {width * height} ({width}x{height})"
-        )
-
     arr_2d = raw.reshape((height, width))
+    raw_scale = meta.get("depth_scale", depth_scale if is_int_type else 1.0)
+    if isinstance(raw_scale, bool):
+        raise ValueError(f"Invalid depth_scale: {raw_scale!r}")
+    try:
+        scale = float(raw_scale)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(f"Invalid depth_scale: {raw_scale!r}") from exc
+    if not (math.isfinite(scale) and scale > 0.0):
+        raise ValueError(f"Invalid depth_scale: {scale}")
+
     if is_int_type:
-        scale = float(meta.get("depth_scale", depth_scale))
-        if not (math.isfinite(scale) and scale > 0.0):
-            raise ValueError(f"Invalid depth_scale: {scale}")
         depth_m = arr_2d.astype(np.float32) * np.float32(scale)
     else:
         # Orbbec / float32 depth is already in meters unless explicitly overridden via depth_scale != 1.0
-        scale = float(meta.get("depth_scale", 1.0))
-        if not (math.isfinite(scale) and scale > 0.0):
-            raise ValueError(f"Invalid depth_scale: {scale}")
         depth_m = arr_2d.astype(np.float32, copy=null_mask is not None)
         if scale != 1.0:
             depth_m = depth_m * np.float32(scale)
@@ -461,8 +523,28 @@ def decode_pointcloud_xyz(
                 return np.empty((0, 3), dtype=np.float32), "dora_xyzrgb", None
             pts_field = data.field("points")
             if pa.types.is_binary(pts_field.type) or pa.types.is_large_binary(pts_field.type):
+                width_hint = 0
+                height_hint = 1
+                if "width" in names:
+                    w_raw = data.field("width")[0].as_py()
+                    if w_raw is None or int(w_raw) < 0:
+                        raise ValueError(f"Invalid binary struct 'width': {w_raw!r}")
+                    width_hint = int(w_raw)
+                if "height" in names:
+                    h_raw = data.field("height")[0].as_py()
+                    if h_raw is None or int(h_raw) < 0:
+                        raise ValueError(f"Invalid binary struct 'height': {h_raw!r}")
+                    height_hint = int(h_raw)
+                expected_pts = width_hint * height_hint if "width" in names else 0
                 scalar_buf = pts_field[0].as_buffer()
-                if scalar_buf is None or len(scalar_buf) == 0:
+                if scalar_buf is None:
+                    raise ValueError("Binary struct 'points' payload is null")
+                if len(scalar_buf) == 0:
+                    if expected_pts > 0:
+                        raise ValueError(
+                            f"Binary struct declares {expected_pts} points ({width_hint}x{height_hint}) "
+                            "but 'points' payload is empty"
+                        )
                     return np.empty((0, 3), dtype=np.float32), "arrow_struct_binary", None
                 mv = memoryview(scalar_buf)
                 if len(mv) % 4 != 0:
@@ -471,9 +553,11 @@ def decode_pointcloud_xyz(
                     )
                 f32 = np.frombuffer(mv, dtype="<f4")
                 fields_hint = str(meta.get("point_fields", "")).lower()
-                width_hint = int(data.field("width")[0].as_py()) if "width" in names else 0
-                height_hint = int(data.field("height")[0].as_py()) if "height" in names else 1
-                expected_pts = width_hint * max(height_hint, 1) if width_hint > 0 else 0
+                if "width" in names and expected_pts == 0 and f32.size > 0:
+                    raise ValueError(
+                        f"Binary struct declares 0 points ({width_hint}x{height_hint}) "
+                        f"but carries {f32.size} floats"
+                    )
                 if fields_hint == "xyzi":
                     stride = 4
                 elif fields_hint == "xyz":
@@ -502,25 +586,57 @@ def decode_pointcloud_xyz(
                 pts = f32.reshape((-1, stride))[:, :3].astype(np.float32, copy=False)
                 return pts, f"arrow_struct_binary_{stride}", None
             if isinstance(pts_field, (pa.ListArray, pa.LargeListArray)):
-                arr = pts_field.values.to_numpy(zero_copy_only=False).astype(np.float32, copy=False)
+                vals = pts_field.values
+                if vals.null_count > 0:
+                    vals = vals.cast(pa.float32()).fill_null(float("nan"))
+                arr = vals.to_numpy(zero_copy_only=False).astype(np.float32, copy=False)
             else:
                 arr = np.asarray(pts_field[0].as_py() or [], dtype=np.float32)
             if arr.size % 3 != 0:
                 raise ValueError(f"Struct 'points' length {arr.size} is not divisible by 3")
             return arr.reshape((-1, 3)), "dora_xyzrgb", None
         if {"x", "y", "z"}.issubset(names):
-            x = data.field("x").to_numpy(zero_copy_only=False).astype(np.float32)
-            y = data.field("y").to_numpy(zero_copy_only=False).astype(np.float32)
-            z = data.field("z").to_numpy(zero_copy_only=False).astype(np.float32)
+
+            def _col_f32(col: pa.Array) -> np.ndarray:
+                if col.null_count > 0:
+                    col = col.cast(pa.float32()).fill_null(float("nan"))
+                return col.to_numpy(zero_copy_only=False).astype(np.float32, copy=False)
+
+            x = _col_f32(data.field("x"))
+            y = _col_f32(data.field("y"))
+            z = _col_f32(data.field("z"))
             return np.stack([x, y, z], axis=-1), "arrow_struct_xyz", None
         raise ValueError(f"Unsupported StructArray pointcloud fields: {names}")
 
-    raw = data.to_numpy(zero_copy_only=False) if isinstance(data, pa.Array) else np.asarray(data)
-    if raw.size == 0:
-        return np.empty((0, 3), dtype=np.float32), "empty", None
+    if isinstance(data, pa.Array):
+        pa_type = data.type
+        if len(data) == 0:
+            return np.empty((0, 3), dtype=np.float32), "empty", None
+        if pa.types.is_uint8(pa_type):
+            if data.null_count > 0:
+                raise ValueError(f"Binary uint8 pointcloud contains {data.null_count} null bytes")
+            raw = data.to_numpy(zero_copy_only=False)
+            is_uint8_binary = True
+            is_float_flat = False
+        elif pa.types.is_floating(pa_type):
+            raw = (
+                data.fill_null(float("nan")).to_numpy(zero_copy_only=False)
+                if data.null_count > 0
+                else data.to_numpy(zero_copy_only=False)
+            )
+            is_uint8_binary = False
+            is_float_flat = True
+        else:
+            raise ValueError(f"Unsupported Arrow pointcloud dtype: {pa_type}")
+    else:
+        raw = np.asarray(data)
+        if raw.size == 0:
+            return np.empty((0, 3), dtype=np.float32), "empty", None
+        is_uint8_binary = raw.dtype == np.uint8
+        is_float_flat = bool(np.issubdtype(raw.dtype, np.floating))
 
     # 2. DORA_NAV binary uint8 payload (FLIO v1 or legacy XYZI) — zero full-buffer bytes copy
-    if raw.dtype == np.uint8:
+    if is_uint8_binary:
         raw_u8 = np.ascontiguousarray(raw, dtype=np.uint8)
         mv = memoryview(raw_u8)
         nbytes = len(mv)
@@ -543,6 +659,8 @@ def decode_pointcloud_xyz(
                 raise ValueError(
                     f"Unsupported FLIO header: version={version}, hdr={hdr_size}, stride={stride}"
                 )
+            if not math.isfinite(ts_sec):
+                raise ValueError(f"Non-finite FLIO timestamp: {ts_sec}")
             end_off = hdr_size + pt_count * stride
             if end_off > nbytes:
                 raise ValueError(
@@ -556,6 +674,8 @@ def decode_pointcloud_xyz(
 
         if nbytes >= DORA_NAV_XYZI_HEADER_SIZE and (nbytes - DORA_NAV_XYZI_HEADER_SIZE) % 16 == 0:
             _seq, _reserved, ts_sec = struct.unpack_from(DORA_NAV_XYZI_HEADER_FMT, mv, 0)
+            if not math.isfinite(ts_sec):
+                raise ValueError(f"Non-finite DORA_NAV XYZI timestamp: {ts_sec}")
             if nbytes == DORA_NAV_XYZI_HEADER_SIZE:
                 return np.empty((0, 3), dtype=np.float32), "dora_nav_xyzi", round(ts_sec * 1e9)
             # Zero-copy strided view over xyzi (16B stride)
@@ -565,7 +685,7 @@ def decode_pointcloud_xyz(
         raise ValueError(f"Unrecognized uint8 binary pointcloud of length {nbytes}")
 
     # 3. Flat float32 / float64 array (dora-rerun points3d or xyzi)
-    if np.issubdtype(raw.dtype, np.floating):
+    if is_float_flat:
         fields_hint = str(meta.get("point_fields", "xyz")).lower()
         stride = 4 if fields_hint == "xyzi" else 3
         if raw.size % stride != 0:
@@ -618,6 +738,8 @@ def decode_bboxes2d(
         if len(data) == 0:
             return []
         row = data[0].as_py()
+        if not isinstance(row, dict):
+            raise ValueError("Null or malformed bbox StructArray row")
         flat_bbox = row.get("bbox") or []
         confs = row.get("conf") or []
         labels = row.get("labels") or []
@@ -647,12 +769,29 @@ def decode_bboxes2d(
         parsed = json.loads(data[0].as_py())
         return _parse_json_bboxes(parsed, bbox_fmt)
 
-    raw = data.to_numpy(zero_copy_only=False) if isinstance(data, pa.Array) else np.asarray(data)
-    if raw.size == 0:
-        return []
-    if raw.dtype == np.uint8:
-        parsed = json.loads(raw.tobytes().decode("utf-8"))
-        return _parse_json_bboxes(parsed, bbox_fmt)
+    if isinstance(data, pa.Array):
+        if len(data) == 0:
+            return []
+        if pa.types.is_uint8(data.type):
+            if data.null_count > 0:
+                raise ValueError(f"JSON uint8 bbox payload contains {data.null_count} null bytes")
+            raw = data.to_numpy(zero_copy_only=False)
+            parsed = json.loads(raw.tobytes().decode("utf-8"))
+            return _parse_json_bboxes(parsed, bbox_fmt)
+        if not (pa.types.is_integer(data.type) or pa.types.is_floating(data.type)):
+            raise ValueError(f"Unsupported Arrow bbox dtype: {data.type}")
+        raw = (
+            data.cast(pa.float32()).fill_null(float("nan")).to_numpy(zero_copy_only=False)
+            if data.null_count > 0
+            else data.to_numpy(zero_copy_only=False)
+        )
+    else:
+        raw = np.asarray(data)
+        if raw.size == 0:
+            return []
+        if raw.dtype == np.uint8:
+            parsed = json.loads(raw.tobytes().decode("utf-8"))
+            return _parse_json_bboxes(parsed, bbox_fmt)
 
     # Flat Int64 / Float32 array (dora-object-to-pose style)
     if raw.size % 4 != 0:
@@ -1071,9 +1210,21 @@ def decode_masks(
     width: int,
 ) -> np.ndarray:
     """Decode flattened boolean or float32 (>0) instance masks into (M, H, W) bool array."""
-    raw = data.to_numpy(zero_copy_only=False) if isinstance(data, pa.Array) else np.asarray(data)
-    if raw.size == 0:
-        return np.empty((0, height, width), dtype=bool)
+    if isinstance(data, pa.Array):
+        if len(data) == 0:
+            return np.empty((0, height, width), dtype=bool)
+        if pa.types.is_boolean(data.type):
+            arr = data.fill_null(False) if data.null_count > 0 else data
+            raw = arr.to_numpy(zero_copy_only=False)
+        elif pa.types.is_integer(data.type) or pa.types.is_floating(data.type):
+            arr = data.fill_null(0) if data.null_count > 0 else data
+            raw = arr.to_numpy(zero_copy_only=False)
+        else:
+            raise ValueError(f"Unsupported Arrow mask dtype: {data.type}")
+    else:
+        raw = np.asarray(data)
+        if raw.size == 0:
+            return np.empty((0, height, width), dtype=bool)
     plane = height * width
     if plane <= 0 or raw.size % plane != 0:
         raise ValueError(f"Masks length {raw.size} not divisible by H*W={plane}")

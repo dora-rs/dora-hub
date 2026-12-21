@@ -12,6 +12,7 @@ Every operator output must populate:
 
 from __future__ import annotations
 
+import math
 import time
 from typing import Any
 
@@ -91,12 +92,27 @@ def extract_stamp_ns(metadata: dict[str, Any] | None, fallback_now: bool = True)
     """
     if metadata:
         if "stamp_ns" in metadata and metadata["stamp_ns"] is not None:
-            return int(metadata["stamp_ns"])
+            raw = metadata["stamp_ns"]
+            if not isinstance(raw, bool):
+                try:
+                    if isinstance(raw, float):
+                        if math.isfinite(raw):
+                            return int(raw)
+                    else:
+                        return int(raw)
+                except (TypeError, ValueError, OverflowError):
+                    pass
         if "timestamp" in metadata and metadata["timestamp"] is not None:
             ts = metadata["timestamp"]
-            if isinstance(ts, float) and ts < 1e12:
-                return int(ts * 1e9)
-            return int(ts)
+            if not isinstance(ts, bool):
+                try:
+                    if isinstance(ts, float):
+                        if math.isfinite(ts):
+                            return int(ts * 1e9) if ts < 1e12 else int(ts)
+                    else:
+                        return int(ts)
+                except (TypeError, ValueError, OverflowError):
+                    pass
     return time.time_ns() if fallback_now else 0
 
 
