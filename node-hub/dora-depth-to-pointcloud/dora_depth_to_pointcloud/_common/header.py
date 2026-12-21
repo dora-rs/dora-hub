@@ -96,10 +96,12 @@ def extract_stamp_ns(metadata: dict[str, Any] | None, fallback_now: bool = True)
             if not isinstance(raw, bool):
                 try:
                     if isinstance(raw, float):
-                        if math.isfinite(raw):
+                        if math.isfinite(raw) and raw >= 0.0:
                             return int(raw)
                     else:
-                        return int(raw)
+                        iv = int(raw)
+                        if iv >= 0:
+                            return iv
                 except (TypeError, ValueError, OverflowError):
                     pass
         if "timestamp" in metadata and metadata["timestamp"] is not None:
@@ -107,10 +109,12 @@ def extract_stamp_ns(metadata: dict[str, Any] | None, fallback_now: bool = True)
             if not isinstance(ts, bool):
                 try:
                     if isinstance(ts, float):
-                        if math.isfinite(ts):
+                        if math.isfinite(ts) and ts >= 0.0:
                             return int(ts * 1e9) if ts < 1e12 else int(ts)
                     else:
-                        return int(ts)
+                        iv = int(ts)
+                        if iv >= 0:
+                            return iv
                 except (TypeError, ValueError, OverflowError):
                     pass
     return time.time_ns() if fallback_now else 0

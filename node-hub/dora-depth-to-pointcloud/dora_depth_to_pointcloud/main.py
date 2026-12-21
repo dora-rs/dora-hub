@@ -65,6 +65,10 @@ def record_color_event(
             fallback_width=cfg.width,
             fallback_height=cfg.height,
         )
+        if img.ndim != 3 or img.shape[2] != 3:
+            raise ValueError(
+                f"Expected 3-channel color image (bgr8/rgb8), got encoding='{enc}' shape={img.shape}"
+            )
     except Exception as exc:
         fail_val = (
             img_val if img_val != "ok" else ("missing" if "Empty" in str(exc) else "rejected")
@@ -99,6 +103,51 @@ def load_runtime_config() -> DepthToPointCloudConfig:
     return cfg
 
 
+def _point_fields_for_format(fmt: str) -> str:
+    if fmt == "dora_xyzrgb":
+        return "xyzrgb"
+    if fmt == "dora_nav_xyzi":
+        return "xyzi"
+    return "xyz"
+
+
+def _empty_error_response(
+    *,
+    header_builder: HeaderBuilder,
+    stamp_ns: int,
+    frame_id: str,
+    validity: str,
+    reason: str,
+    output_format: str,
+    in_meta: dict[str, Any],
+) -> tuple[pa.Array, dict[str, Any], str, str]:
+    """Emit an empty pointcloud whose Arrow payload type matches out_meta output_format/point_fields."""
+    err_fmt = "dora_xyz" if output_format == "dora_xyzrgb" else output_format
+    out_meta = header_builder.build(
+        stamp_ns=stamp_ns,
+        frame_id=frame_id,
+        validity=validity,
+        reason=reason,
+        extra={
+            "primitive": "points3d",
+            "point_fields": _point_fields_for_format(err_fmt),
+            "output_format": err_fmt,
+            "units": "m",
+            "valid_point_count": 0,
+            "invalid_depth_count": 0,
+            "total_pixels": 0,
+        },
+        in_meta=in_meta,
+    )
+    empty_arr = encode_pointcloud_xyz(
+        np.empty((0, 3), dtype=np.float32),
+        output_format=err_fmt,
+        seq=out_meta["header_seq"],
+        stamp_ns=stamp_ns,
+    )
+    return empty_arr, out_meta, validity, reason
+
+
 def process_depth_event(
     value: pa.Array,
     in_meta: dict[str, Any],
@@ -111,34 +160,21 @@ def process_depth_event(
     base_cfg = converter.config
     stamp_ns = extract_stamp_ns(in_meta)
     frame_id = str(in_meta.get("frame_id") or base_cfg.frame_id)
+    up_val, up_rsn = resolve_propagated_validity(in_meta, default_reason_prefix="upstream_depth")
 
     # Validate candidate dynamic intrinsics first without allocating ray tables
     try:
         cand = converter.parse_intrinsics_from_metadata(in_meta)
     except (ValueError, TypeError, OverflowError) as exc:
-        rsn = f"invalid_metadata_intrinsics: {exc}"
-        out_meta = header_builder.build(
+        return _empty_error_response(
+            header_builder=header_builder,
             stamp_ns=stamp_ns,
             frame_id=frame_id,
             validity="rejected",
-            reason=rsn,
-            extra={
-                "primitive": "points3d",
-                "point_fields": "xyz",
-                "units": "m",
-                "valid_point_count": 0,
-                "invalid_depth_count": 0,
-                "total_pixels": 0,
-            },
+            reason=f"invalid_metadata_intrinsics: {exc}",
+            output_format=base_cfg.output_format,
             in_meta=in_meta,
         )
-        empty_arr = encode_pointcloud_xyz(
-            np.empty((0, 3), dtype=np.float32),
-            output_format=base_cfg.output_format,
-            seq=out_meta["header_seq"],
-            stamp_ns=stamp_ns,
-        )
-        return empty_arr, out_meta, "rejected", rsn
 
     # Validate depth payload length & dimensions BEFORE allocating staged ray tables
     target_w = cand[4] if cand is not None else base_cfg.width
@@ -157,30 +193,21 @@ def process_depth_event(
                 f"expected {target_w}x{target_h}"
             )
     except Exception as exc:
-        validity = "missing" if "Empty" in str(exc) else "rejected"
-        rsn = f"depth_decode_error: {exc}"
-        out_meta = header_builder.build(
+        is_empty = "Empty" in str(exc)
+        if is_empty and up_val != "ok":
+            validity, rsn = up_val, up_rsn
+        else:
+            validity = "missing" if is_empty else "rejected"
+            rsn = f"depth_decode_error: {exc}"
+        return _empty_error_response(
+            header_builder=header_builder,
             stamp_ns=stamp_ns,
             frame_id=frame_id,
             validity=validity,
             reason=rsn,
-            extra={
-                "primitive": "points3d",
-                "point_fields": "xyz",
-                "units": "m",
-                "valid_point_count": 0,
-                "invalid_depth_count": 0,
-                "total_pixels": 0,
-            },
+            output_format=base_cfg.output_format,
             in_meta=in_meta,
         )
-        empty_arr = encode_pointcloud_xyz(
-            np.empty((0, 3), dtype=np.float32),
-            output_format=base_cfg.output_format,
-            seq=out_meta["header_seq"],
-            stamp_ns=stamp_ns,
-        )
-        return empty_arr, out_meta, validity, rsn
 
     # Allocate staged ray tables ONLY after payload dimensions are verified; commit ONLY on accepted ok frames
     active_converter = converter
@@ -188,29 +215,15 @@ def process_depth_event(
         try:
             active_converter = converter.build_staged_converter(cand)
         except ValueError as exc:
-            rsn = f"invalid_metadata_intrinsics: {exc}"
-            out_meta = header_builder.build(
+            return _empty_error_response(
+                header_builder=header_builder,
                 stamp_ns=stamp_ns,
                 frame_id=frame_id,
                 validity="rejected",
-                reason=rsn,
-                extra={
-                    "primitive": "points3d",
-                    "point_fields": "xyz",
-                    "units": "m",
-                    "valid_point_count": 0,
-                    "invalid_depth_count": 0,
-                    "total_pixels": 0,
-                },
+                reason=f"invalid_metadata_intrinsics: {exc}",
+                output_format=base_cfg.output_format,
                 in_meta=in_meta,
             )
-            empty_arr = encode_pointcloud_xyz(
-                np.empty((0, 3), dtype=np.float32),
-                output_format=base_cfg.output_format,
-                seq=out_meta["header_seq"],
-                stamp_ns=stamp_ns,
-            )
-            return empty_arr, out_meta, "rejected", rsn
 
     cfg = active_converter.config
 
@@ -246,6 +259,11 @@ def process_depth_event(
             # Matched a failed/empty color placeholder or a rejected/stale/missing upstream image
             color_status = c_val if c_val != "ok" else "rejected"
             color_reason = c_rsn or f"upstream_image_{color_status}"
+        elif cand_img.ndim != 3 or cand_img.shape[:2] != depth_m.shape or cand_img.shape[2] != 3:
+            color_status = "unpaired"
+            color_reason = (
+                f"color_shape_mismatch_fallback_to_xyz({cand_img.shape}_vs_{depth_m.shape})"
+            )
         else:
             color_img = cand_img
             color_enc = cand_enc
@@ -256,33 +274,23 @@ def process_depth_event(
     try:
         res = active_converter.convert(depth_m, color_image=color_img, color_encoding=color_enc)
     except ValueError as exc:
-        rsn = f"backproject_error: {exc}"
-        out_meta = header_builder.build(
+        return _empty_error_response(
+            header_builder=header_builder,
             stamp_ns=stamp_ns,
             frame_id=frame_id,
             validity="rejected",
-            reason=rsn,
-            extra={
-                "primitive": "points3d",
-                "point_fields": "xyz",
-                "units": "m",
-                "valid_point_count": 0,
-                "invalid_depth_count": 0,
-            },
+            reason=f"backproject_error: {exc}",
+            output_format=cfg.output_format,
             in_meta=in_meta,
         )
-        empty_arr = encode_pointcloud_xyz(
-            np.empty((0, 3), dtype=np.float32),
-            output_format=cfg.output_format,
-            seq=out_meta["header_seq"],
-            stamp_ns=stamp_ns,
-        )
-        return empty_arr, out_meta, "rejected", rsn
 
-    up_val, up_rsn = resolve_propagated_validity(in_meta, default_reason_prefix="upstream_depth")
     if res.valid_points == 0:
-        validity = "missing"
-        reason = "all_depth_invalid"
+        if up_val != "ok":
+            validity = up_val
+            reason = up_rsn
+        else:
+            validity = "missing"
+            reason = "all_depth_invalid"
     elif up_val != "ok":
         validity = up_val
         reason = up_rsn
@@ -309,7 +317,7 @@ def process_depth_event(
         reason=reason,
         extra={
             "primitive": "points3d",
-            "point_fields": "xyzrgb" if eff_fmt == "dora_xyzrgb" else "xyz",
+            "point_fields": _point_fields_for_format(eff_fmt),
             "output_format": eff_fmt,
             "source_depth_dtype": src_dtype,
             "units": "m",

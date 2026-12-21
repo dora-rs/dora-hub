@@ -240,8 +240,8 @@ def encode_image(image: np.ndarray, encoding: str = "bgr8") -> pa.Array:
     raise ValueError(f"Unsupported image encoding: {encoding}")
 
 
-def parse_positive_int(value: Any, *, name: str = "dimension") -> int:
-    """Strictly parse a finite positive integer, rejecting booleans, NaN/Inf, and fractions."""
+def _parse_nonneg_int(value: Any, *, name: str = "count") -> int:
+    """Strictly parse a finite non-negative integer, rejecting booleans, NaN/Inf, and fractions."""
     if isinstance(value, bool):
         raise ValueError(f"Invalid {name}: boolean value {value!r} is not allowed")
     if isinstance(value, (int, np.integer)):
@@ -262,7 +262,15 @@ def parse_positive_int(value: Any, *, name: str = "dimension") -> int:
         except ValueError as exc:
             raise ValueError(f"Invalid {name}: non-integer string {value!r}") from exc
     else:
-        raise ValueError(f"Invalid {name}: expected positive integer, got {value!r}")
+        raise ValueError(f"Invalid {name}: expected non-negative integer, got {value!r}")
+    if iv < 0:
+        raise ValueError(f"Invalid {name}: must be non-negative, got {iv}")
+    return iv
+
+
+def parse_positive_int(value: Any, *, name: str = "dimension") -> int:
+    """Strictly parse a finite positive integer, rejecting booleans, NaN/Inf, and fractions."""
+    iv = _parse_nonneg_int(value, name=name)
     if iv <= 0:
         raise ValueError(f"Invalid {name}: must be positive, got {iv}")
     return iv
@@ -527,14 +535,20 @@ def decode_pointcloud_xyz(
                 height_hint = 1
                 if "width" in names:
                     w_raw = data.field("width")[0].as_py()
-                    if w_raw is None or int(w_raw) < 0:
-                        raise ValueError(f"Invalid binary struct 'width': {w_raw!r}")
-                    width_hint = int(w_raw)
+                    if w_raw is None:
+                        raise ValueError("Invalid binary struct 'width': None")
+                    try:
+                        width_hint = _parse_nonneg_int(w_raw, name="binary struct 'width'")
+                    except ValueError as exc:
+                        raise ValueError(f"Invalid binary struct 'width': {w_raw!r}") from exc
                 if "height" in names:
                     h_raw = data.field("height")[0].as_py()
-                    if h_raw is None or int(h_raw) < 0:
-                        raise ValueError(f"Invalid binary struct 'height': {h_raw!r}")
-                    height_hint = int(h_raw)
+                    if h_raw is None:
+                        raise ValueError("Invalid binary struct 'height': None")
+                    try:
+                        height_hint = _parse_nonneg_int(h_raw, name="binary struct 'height'")
+                    except ValueError as exc:
+                        raise ValueError(f"Invalid binary struct 'height': {h_raw!r}") from exc
                 expected_pts = width_hint * height_hint if "width" in names else 0
                 scalar_buf = pts_field[0].as_buffer()
                 if scalar_buf is None:
@@ -586,12 +600,20 @@ def decode_pointcloud_xyz(
                 pts = f32.reshape((-1, stride))[:, :3].astype(np.float32, copy=False)
                 return pts, f"arrow_struct_binary_{stride}", None
             if isinstance(pts_field, (pa.ListArray, pa.LargeListArray)):
-                vals = pts_field.values
+                if not pts_field[0].is_valid:
+                    raise ValueError("Struct 'points' list row is null")
+                offsets = pts_field.offsets
+                start = int(offsets[0].as_py())
+                end = int(offsets[1].as_py())
+                vals = pts_field.values.slice(start, end - start)
                 if vals.null_count > 0:
                     vals = vals.cast(pa.float32()).fill_null(float("nan"))
                 arr = vals.to_numpy(zero_copy_only=False).astype(np.float32, copy=False)
             else:
-                arr = np.asarray(pts_field[0].as_py() or [], dtype=np.float32)
+                row0 = pts_field[0].as_py()
+                if row0 is None:
+                    raise ValueError("Struct 'points' payload is null")
+                arr = np.asarray(row0, dtype=np.float32)
             if arr.size % 3 != 0:
                 raise ValueError(f"Struct 'points' length {arr.size} is not divisible by 3")
             return arr.reshape((-1, 3)), "dora_xyzrgb", None
@@ -661,6 +683,8 @@ def decode_pointcloud_xyz(
                 )
             if not math.isfinite(ts_sec):
                 raise ValueError(f"Non-finite FLIO timestamp: {ts_sec}")
+            if ts_sec < 0.0:
+                raise ValueError(f"Negative FLIO timestamp: {ts_sec}")
             end_off = hdr_size + pt_count * stride
             if end_off > nbytes:
                 raise ValueError(
@@ -676,6 +700,8 @@ def decode_pointcloud_xyz(
             _seq, _reserved, ts_sec = struct.unpack_from(DORA_NAV_XYZI_HEADER_FMT, mv, 0)
             if not math.isfinite(ts_sec):
                 raise ValueError(f"Non-finite DORA_NAV XYZI timestamp: {ts_sec}")
+            if ts_sec < 0.0:
+                raise ValueError(f"Negative DORA_NAV XYZI timestamp: {ts_sec}")
             if nbytes == DORA_NAV_XYZI_HEADER_SIZE:
                 return np.empty((0, 3), dtype=np.float32), "dora_nav_xyzi", round(ts_sec * 1e9)
             # Zero-copy strided view over xyzi (16B stride)
@@ -922,8 +948,9 @@ def encode_laserscan(
     if enc == "json":
         sec = int(stamp_ns // 1_000_000_000)
         nanosec = int(stamp_ns % 1_000_000_000)
-        # RFC 8259 JSON doesn't allow Infinity; map inf to null for strict JSON compatibility
+        # RFC 8259 JSON doesn't allow Infinity/NaN; map non-finite values to null
         ranges_json = [None if not np.isfinite(v) else float(v) for v in ranges_f32]
+        intens_json = [None if not np.isfinite(v) else float(v) for v in intensities_f32]
         obj = {
             "header": {
                 "stamp": {"sec": sec, "nanosec": nanosec},
@@ -938,9 +965,9 @@ def encode_laserscan(
             "range_min": float(scan.range_min),
             "range_max": float(scan.range_max),
             "ranges": ranges_json,
-            "intensities": intensities_f32.tolist(),
+            "intensities": intens_json,
         }
-        payload = json.dumps(obj, separators=(",", ":")).encode("utf-8")
+        payload = json.dumps(obj, separators=(",", ":"), allow_nan=False).encode("utf-8")
         return pa.array(np.frombuffer(payload, dtype=np.uint8), type=pa.uint8())
 
     raise ValueError(f"Unsupported LaserScan output_encoding: {output_encoding}")
@@ -949,18 +976,30 @@ def encode_laserscan(
 def decode_laserscan(data: pa.Array, metadata: dict[str, Any] | None = None) -> LaserScan:
     """Decode LaserScan from Arrow StructArray or JSON uint8 bytes."""
     if isinstance(data, pa.StructArray):
+        if len(data) == 0:
+            raise ValueError("Empty LaserScan StructArray")
         r_field = data.field("ranges")
         i_field = data.field("intensities")
-        ranges = (
-            r_field.values.to_numpy(zero_copy_only=False).astype(np.float32, copy=False)
-            if isinstance(r_field, (pa.ListArray, pa.LargeListArray))
-            else np.asarray(r_field[0].as_py() or [], dtype=np.float32)
-        )
-        intensities = (
-            i_field.values.to_numpy(zero_copy_only=False).astype(np.float32, copy=False)
-            if isinstance(i_field, (pa.ListArray, pa.LargeListArray))
-            else np.asarray(i_field[0].as_py() or [], dtype=np.float32)
-        )
+        if isinstance(r_field, (pa.ListArray, pa.LargeListArray)):
+            r_off = r_field.offsets
+            r_s, r_e = int(r_off[0].as_py()), int(r_off[1].as_py())
+            ranges = (
+                r_field.values.slice(r_s, r_e - r_s)
+                .to_numpy(zero_copy_only=False)
+                .astype(np.float32, copy=False)
+            )
+        else:
+            ranges = np.asarray(r_field[0].as_py() or [], dtype=np.float32)
+        if isinstance(i_field, (pa.ListArray, pa.LargeListArray)):
+            i_off = i_field.offsets
+            i_s, i_e = int(i_off[0].as_py()), int(i_off[1].as_py())
+            intensities = (
+                i_field.values.slice(i_s, i_e - i_s)
+                .to_numpy(zero_copy_only=False)
+                .astype(np.float32, copy=False)
+            )
+        else:
+            intensities = np.asarray(i_field[0].as_py() or [], dtype=np.float32)
         return LaserScan(
             angle_min=float(data.field("angle_min")[0].as_py()),
             angle_max=float(data.field("angle_max")[0].as_py()),

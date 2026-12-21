@@ -830,3 +830,87 @@ def test_o04_nonfinite_fractional_and_oversized_metadata_dims_rejected_before_lu
     ):
         pf, mf, vf, _ = process_depth_event(depth_16, bad_fixed, fixed_conv, hb, deque())
         assert vf == "rejected" and len(pf) == 0 and validate_header(mf) == []
+
+    # 5. Error paths under dora_xyzrgb emit consistent flat dora_xyz payload + output_format/point_fields;
+    #    mono8 color falls back to XYZ instead of rejecting depth; empty/all-zero upstream rejected preserved;
+    #    dora_nav_xyzi reports point_fields='xyzi'.
+    from dora_depth_to_pointcloud.main import record_color_event
+
+    rgb_conv = DepthToPointCloudConverter(
+        DepthToPointCloudConfig.from_dict(
+            {
+                "width": 2,
+                "height": 2,
+                "fx": 50.0,
+                "fy": 50.0,
+                "cx": 1.0,
+                "cy": 1.0,
+                "with_color": True,
+                "output_format": "dora_xyzrgb",
+                "allow_metadata_intrinsics": True,
+            }
+        )
+    )
+    p_err, m_err, v_err, _ = process_depth_event(
+        depth_mm,
+        {"stamp_ns": 1_000_000_400, "width": float("inf"), "height": 2},
+        rgb_conv,
+        hb,
+        deque(),
+    )
+    assert v_err == "rejected" and not isinstance(p_err, pa.StructArray)
+    assert m_err["output_format"] == "dora_xyz" and m_err["point_fields"] == "xyz"
+
+    cbuf: deque = deque(maxlen=4)
+    ok_m8, _ = record_color_event(
+        pa.array([100] * 4, type=pa.uint8()),
+        {"stamp_ns": 1_000_000_410, "width": 2, "height": 2, "encoding": "mono8"},
+        rgb_conv.config,
+        cbuf,
+    )
+    assert ok_m8 is False
+    _, m_fb, v_fb, _ = process_depth_event(
+        depth_mm, {"stamp_ns": 1_000_000_410, "width": 2, "height": 2}, rgb_conv, hb, cbuf
+    )
+    assert (
+        v_fb == "rejected"
+        and m_fb["valid_point_count"] == 4
+        and m_fb["output_format"] == "dora_xyz"
+    )
+
+    _, m_ez, v_ez, r_ez = process_depth_event(
+        pa.array([0, 0, 0, 0], type=pa.uint16()),
+        {
+            "stamp_ns": 1_000_000_420,
+            "width": 2,
+            "height": 2,
+            "validity": "rejected",
+            "reason": "upstream_zero",
+        },
+        conv,
+        hb,
+        deque(),
+    )
+    assert v_ez == "rejected" and r_ez == "upstream_zero" and validate_header(m_ez) == []
+
+    nav_conv = DepthToPointCloudConverter(
+        DepthToPointCloudConfig.from_dict(
+            {
+                "width": 2,
+                "height": 2,
+                "fx": 50.0,
+                "fy": 50.0,
+                "cx": 1.0,
+                "cy": 1.0,
+                "output_format": "dora_nav_xyzi",
+            }
+        )
+    )
+    _, m_nav, v_nav, _ = process_depth_event(
+        depth_mm, {"stamp_ns": 1_000_000_430, "width": 2, "height": 2}, nav_conv, hb, deque()
+    )
+    assert (
+        v_nav == "ok"
+        and m_nav["point_fields"] == "xyzi"
+        and m_nav["output_format"] == "dora_nav_xyzi"
+    )
