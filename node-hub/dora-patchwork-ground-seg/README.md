@@ -67,12 +67,18 @@ dora-patchwork-ground-seg/
 | PCL / Boost | 依赖真实 PCL 与 Boost | 用 `include/compat` 的最小兼容层；核心头文件里 `#include <pcl/...>`、`<boost/format.hpp>` 都原样保留 |
 | M_PI | catkin 构建下由编译选项/头文件顺序可见 | 核心库加 `_USE_MATH_DEFINES`（MSVC/MinGW）或 `_GNU_SOURCE`（glibc），核心代码不动 |
 | ROS 专有部分 | `src/video.cpp`、`src/offline_kitti.cpp`、RViz、`jsk_recognition_msgs`、`dataflow_ground_filter.yml` | 移到 `legacy/`，ROS 语句逐行注释保留，不参与构建 |
+| 上游缺陷 | 远区 patch 越界索引 4 元素的阈值表；单个 elevation 样本把 `sensor_height_` 归零 | 已修，阈值与算法不变，`unit-tests/` 有对应回归测试 |
 
-核心算法没有被改动：`include/patchworkpp/patchworkpp.hpp` 与 `utils.hpp` 是上游文件的逐行副本，
-唯一的增加是一个纯赋值的配置结构（`struct Config` + `configure()`，约 50 行，全部是成员赋值），
-以及三处拼写修正（构造函数里 `printf("Initializing PatchWork++...")` 的字符串和两条注释里的
-`underscore` / `visualization`，都不改变任何数值、判定流程、判定顺序或 CZM 分区分环几何
-（`min_range`/`max_range` 不开放配置）。
+核心算法没有被改动：`include/patchworkpp/patchworkpp.hpp` 与 `utils.hpp` 来自上游，唯一的新增是
+一个纯赋值的配置结构（`struct Config` + `configure()`，约 50 行，全部是成员赋值）。除此之外只有
+三类不影响算法语义的修正：
+
+- 两处上游正确性缺陷：远区（`concentric_idx >= num_rings_of_interest_`）先判 near 区再索引
+  `elevation_thr_` / `flatness_thr_`，原来会越界读；A-GLE 在只有 1 个 elevation 样本时保留上一次
+  标定，不再把 `sensor_height_` 置 0（原来会让同一帧在第二次调用时整体翻转成非地面）。
+- 三处拼写修正（构造函数 `printf` 字符串与两条注释里的 `underscore` / `visualization`）。
+- 以上都不改变任何阈值取值、判定流程、判定顺序或 CZM 分区分环几何（`min_range`/`max_range`
+  不开放配置）。
 
 `include/compat` 只实现了核心实际用到的 PCL 子集：
 `pcl::PointCloud`、`pcl::PointXYZI`、`pcl::PointXYZINormal`、`pcl::computeMeanAndCovarianceMatrix`
@@ -143,8 +149,17 @@ dora run dataflow/ground_segmentation_s4.yml    # 10° 下坡 + 坡面目标
 ## Tests
 
 ```bash
-DORA_ROOT=<dora-sdk> ./tests/run_dora.sh      # 构建 + 4 组场景 + 校验
+# 核心回归测试（不需要 dora SDK；空跑约 1 s）
+cmake -S . -B build_dev -DCMAKE_BUILD_TYPE=Release -DBUILD_DORA_NODE=OFF -DBUILD_DEV_TESTS=ON
+cmake --build build_dev --parallel && ctest --test-dir build_dev --output-on-failure
+
+# 验收：构建 + 4 组 dora 场景 + 校验
+DORA_ROOT=<dora-sdk> ./tests/run_dora.sh
 ```
+
+`unit-tests/` 是与 dora 无关的核心回归测试（远区阈值表越界、单样本标定两项），
+在 `_GLIBCXX_ASSERTIONS` 下编译，dora-hub 的 `cmake-nodes` CI 会跑这一部分；
+节点行为的验收仍是上面 dora 上的 4 组场景。
 
 实测记录（命令、日志、逐帧点数与时延、坡面抽查表）见 [tests/run-log.md](tests/run-log.md)；
 测试口径与已知限制见 [tests/README.md](tests/README.md)。4 组场景在 dora 上全部 `RESULT: PASS`，

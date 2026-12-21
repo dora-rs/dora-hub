@@ -660,10 +660,13 @@ void PatchWorkpp<PointT>::estimate_ground(
 
                     Therefore, we only check this value when concentric_idx < num_rings_of_interest ( near condition )
                 */
-                bool is_upright         = ground_uprightness > uprightness_thr_;
-                bool is_not_elevated    = ground_elevation < elevation_thr_[concentric_idx];
-                bool is_flat            = ground_flatness < flatness_thr_[concentric_idx];
                 bool is_near_zone       = concentric_idx < num_rings_of_interest_;
+                bool is_upright         = ground_uprightness > uprightness_thr_;
+                // elevation_thr_ / flatness_thr_ only hold the near rings
+                // (num_rings_of_interest_ entries), while concentric_idx keeps growing
+                // towards the outermost ring, so the index must be range-checked first.
+                bool is_not_elevated    = is_near_zone && ground_elevation < elevation_thr_[concentric_idx];
+                bool is_flat            = is_near_zone && ground_flatness < flatness_thr_[concentric_idx];
                 bool is_heading_outside = heading < 0.0;
 
                 /*
@@ -805,7 +808,10 @@ void PatchWorkpp<PointT>::update_elevation_thr(void)
 {
     for (int i=0; i<num_rings_of_interest_; i++)
     {
-        if (update_elevation_[i].empty()) continue;
+        // calc_mean_stdev leaves mean/stdev untouched for a single sample, which used to
+        // zero elevation_thr_[0] and sensor_height_ and flip the next identical frame.
+        // Keep the previous calibration until there are at least two samples.
+        if (update_elevation_[i].size() <= 1) continue;
 
         double update_mean = 0.0, update_stdev = 0.0;
         calc_mean_stdev(update_elevation_[i], update_mean, update_stdev);

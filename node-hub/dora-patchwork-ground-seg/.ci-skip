@@ -2,6 +2,9 @@ This node is a CMake/C++17 build and needs the dora C node API
 (include/node_api.h + lib/libdora_node_api_c.a) plus Eigen3 and nlohmann_json,
 which the node_hub_test.sh driver (uv/cargo) cannot provision.
 
+Its SDK-free core regressions run in the `cmake-nodes` workflow
+(`-DBUILD_DORA_NODE=OFF -DBUILD_DEV_TESTS=ON` + ctest).
+
 Build and test it with its own flow instead:
 
   cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DDORA_ROOT=<dora-sdk>

@@ -28,6 +28,8 @@ endif()
 find_package(Threads REQUIRED)
 
 option(BUILD_DORA_NODE "Build dora node targets (requires the dora C API)" ON)
+# 开发自检：只构建核心库与回归测试，不需要 dora SDK（cmake-nodes CI 跑的就是这一部分）。
+option(BUILD_DEV_TESTS "Build developer unit tests (core library only, no dora SDK)" OFF)
 
 message(STATUS "")
 message(STATUS "========== dora-patchwork-ground-seg Build Configuration ==========")
@@ -40,7 +42,7 @@ message(STATUS "")
 
 # ── 核心库：Patchwork++ 封装 + 点云编解码（不依赖 dora）──
 #
-# include/patchworkpp 是上游 C++ 核心的逐行副本（只有一个新增的 Config/configure 配置入口），
+# include/patchworkpp 是上游 C++ 核心（含一处上游缺陷修复，见 README“与上游的差异”），
 # include/compat 是 PCL / boost::format 的最小兼容层（不引入真实 PCL 与 Boost），
 # include/ground_segmentation 是本节点自己的 dora 侧代码。
 
@@ -68,11 +70,11 @@ add_library(ground_segmentation_core STATIC
     src/pointcloud_codec.cpp
 )
 # 上游核心用 M_PI 计算扇区/环形尺寸，在严格 C++（-std=c++17）下 math.h 默认不暴露它；
-# 这里按平台打开宏，核心代码保持原样。
+# 这里按平台打开宏，核心代码保持原样。宏必须对外可见：核心头文件会被使用方 TU 实例化。
 if(MSVC OR MINGW)
-    target_compile_definitions(ground_segmentation_core PRIVATE _USE_MATH_DEFINES)
+    target_compile_definitions(ground_segmentation_core PUBLIC _USE_MATH_DEFINES)
 else()
-    target_compile_definitions(ground_segmentation_core PRIVATE _GNU_SOURCE)
+    target_compile_definitions(ground_segmentation_core PUBLIC _GNU_SOURCE)
 endif()
 target_include_directories(ground_segmentation_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -127,4 +129,9 @@ if(BUILD_DORA_NODE)
     add_ground_segmentation_dora_node(pointcloud_replay src/pointcloud_replay_node.cpp)
     add_ground_segmentation_dora_node(ground_sink src/ground_sink_node.cpp)
     target_link_libraries(ground_sink PRIVATE nlohmann_json::nlohmann_json)
+endif()
+
+if(BUILD_DEV_TESTS)
+    enable_testing()
+    add_subdirectory(unit-tests)
 endif()
