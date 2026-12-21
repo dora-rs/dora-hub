@@ -46,6 +46,7 @@ from dora_image_undistort._common.schema import (
     encode_laserscan,
     encode_pointcloud_xyz,
     encode_rerun_boxes3d,
+    parse_positive_int,
 )
 
 __version__ = "0.1.0"
@@ -92,6 +93,7 @@ __all__ = [
     "load_package_yaml_config",
     "load_yaml_config",
     "normalize_camera_intrinsics_config",
+    "parse_positive_int",
     "resolve_propagated_validity",
     "sanitize_metadata",
     "validate_header",

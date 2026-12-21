@@ -687,3 +687,68 @@ def test_o03_depth_encoding_scale_units_and_arrow_null_handling() -> None:
     )
     assert val_bad == "rejected" and len(out_bad) == 0 and "depth_encoding_mismatch" in rsn_bad
     assert validate_header(meta_bad) == []
+
+
+def test_o03_depth_rejects_same_count_dimension_mismatch_and_malformed_dims() -> None:
+    import pyarrow as pa
+
+    from dora_image_undistort._common import HeaderBuilder, validate_header
+    from dora_image_undistort.main import process_depth_event, process_image_event
+
+    cfg = UndistortConfig.from_dict(
+        {
+            "camera_model": "pinhole",
+            "width": 4,
+            "height": 4,
+            "camera_matrix": [[20.0, 0.0, 2.0], [0.0, 20.0, 2.0], [0.0, 0.0, 1.0]],
+            "distortion_coeffs": [0.0, 0.0, 0.0, 0.0, 0.0],
+        }
+    )
+    undist = CameraUndistorter(cfg)
+    hb = HeaderBuilder(source="o03_image_undistort", default_frame_id="camera_depth_optical_frame")
+    intr_meta = undist.output_intrinsics_metadata()
+    arr_16 = pa.array(np.arange(16, dtype=np.uint16), type=pa.uint16())
+
+    # 1. Same element count (8x2 == 16 == 4x4) MUST be rejected rather than silently reshaped
+    out_8x2, meta_8x2, val_8x2, rsn_8x2 = process_depth_event(
+        arr_16, {"stamp_ns": 1_000_000_000, "width": 8, "height": 2}, undist, hb, intr_meta
+    )
+    assert val_8x2 == "rejected" and meta_8x2["validity"] == "rejected"
+    assert len(out_8x2) == 0 and "depth_dimension_mismatch" in rsn_8x2
+    assert meta_8x2["width"] == 0 and meta_8x2["height"] == 0
+    assert validate_header(meta_8x2) == []
+
+    # 2. Single mismatched width or height (other absent) and non-finite / fractional dims rejected
+    for bad_meta in (
+        {"stamp_ns": 1_000_000_001, "width": 8},
+        {"stamp_ns": 1_000_000_002, "height": 2},
+        {"stamp_ns": 1_000_000_003, "width": float("inf"), "height": 4},
+        {"stamp_ns": 1_000_000_004, "width": 2.5, "height": 4},
+        {"stamp_ns": 1_000_000_005, "width": 0, "height": 4},
+    ):
+        out_b, meta_b, val_b, _ = process_depth_event(arr_16, bad_meta, undist, hb, intr_meta)
+        assert val_b == "rejected" and len(out_b) == 0 and validate_header(meta_b) == []
+
+    # 3. Absent dimensions keep fallback to calibrated 4x4 and preserve pixelwise identity
+    out_fb, meta_fb, val_fb, _ = process_depth_event(
+        arr_16, {"stamp_ns": 1_000_000_006}, undist, hb, intr_meta
+    )
+    assert val_fb == "ok" and meta_fb["width"] == 4 and meta_fb["height"] == 4
+    assert np.array_equal(out_fb.to_numpy(zero_copy_only=False), np.arange(16, dtype=np.uint16))
+
+    # 4. Explicit matching 4x4 dimensions succeed
+    out_ok, meta_ok, val_ok, _ = process_depth_event(
+        arr_16, {"stamp_ns": 1_000_000_007, "width": 4, "height": 4}, undist, hb, intr_meta
+    )
+    assert val_ok == "ok" and meta_ok["width"] == 4 and meta_ok["height"] == 4
+    assert np.array_equal(out_ok.to_numpy(zero_copy_only=False), np.arange(16, dtype=np.uint16))
+
+    # 5. Image port also rejects same-count 8x2 mono8 and non-finite/fractional metadata dimensions
+    mono_16 = pa.array(np.arange(16, dtype=np.uint8), type=pa.uint8())
+    for bad_img_meta in (
+        {"stamp_ns": 1_000_000_008, "encoding": "mono8", "width": 8, "height": 2},
+        {"stamp_ns": 1_000_000_009, "encoding": "mono8", "width": float("inf"), "height": 4},
+        {"stamp_ns": 1_000_000_010, "encoding": "mono8", "width": 2.5, "height": 4},
+    ):
+        p_bi, m_bi, v_bi, _ = process_image_event(mono_16, bad_img_meta, undist, hb, intr_meta)
+        assert v_bi == "rejected" and len(p_bi) == 0 and validate_header(m_bi) == []

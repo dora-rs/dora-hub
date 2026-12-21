@@ -17,6 +17,7 @@ from dora_image_undistort._common import (
     encode_image,
     extract_stamp_ns,
     load_package_yaml_config,
+    parse_positive_int,
     resolve_propagated_validity,
 )
 from dora_image_undistort.core import (
@@ -84,7 +85,12 @@ def _decode_depth_frame(
 
     raw_scale = in_meta.get("depth_scale")
     if raw_scale is not None and str(raw_scale).strip() != "":
-        scale = float(raw_scale)
+        if isinstance(raw_scale, bool):
+            raise ValueError(f"Invalid depth_scale: {raw_scale!r}")
+        try:
+            scale = float(raw_scale)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(f"Invalid depth_scale: {raw_scale!r}") from exc
         if not (math.isfinite(scale) and scale > 0.0):
             raise ValueError(f"Invalid depth_scale: {raw_scale!r}")
     else:
@@ -92,9 +98,24 @@ def _decode_depth_frame(
 
     units = str(in_meta.get("units") or "").strip() or default_units
 
-    expected = width * height
     if len(value) == 0:
         raise ValueError("Empty depth payload")
+
+    # Check supplied width and height independently against calibrated dimensions before reshaping
+    if "width" in in_meta and in_meta["width"] is not None:
+        meta_w = parse_positive_int(in_meta["width"], name="depth width")
+        if meta_w != width:
+            raise ValueError(
+                f"depth_dimension_mismatch: metadata width={meta_w} does not match calibrated width={width}"
+            )
+    if "height" in in_meta and in_meta["height"] is not None:
+        meta_h = parse_positive_int(in_meta["height"], name="depth height")
+        if meta_h != height:
+            raise ValueError(
+                f"depth_dimension_mismatch: metadata height={meta_h} does not match calibrated height={height}"
+            )
+
+    expected = width * height
     if len(value) != expected:
         raise ValueError(f"depth_size_mismatch: got {len(value)}, expected {expected}")
 

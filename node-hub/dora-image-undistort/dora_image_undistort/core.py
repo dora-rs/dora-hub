@@ -9,6 +9,7 @@ import cv2
 import numpy as np
 
 from dora_image_undistort._common.config import normalize_camera_intrinsics_config
+from dora_image_undistort._common.schema import parse_positive_int
 
 INTERP_MAP: dict[str, int] = {
     "nearest": cv2.INTER_NEAREST,
@@ -60,10 +61,11 @@ class UndistortConfig:
         if model not in ("pinhole", "fisheye"):
             raise ValueError(f"Unsupported camera_model '{model}'; expected 'pinhole' or 'fisheye'")
 
-        width = int(cfg["width"])
-        height = int(cfg["height"])
-        if width <= 0 or height <= 0:
-            raise ValueError(f"Invalid image size: {width}x{height}")
+        try:
+            width = parse_positive_int(cfg["width"], name="width")
+            height = parse_positive_int(cfg["height"], name="height")
+        except ValueError as exc:
+            raise ValueError(f"Invalid image size: {exc}") from exc
 
         k_mat = np.asarray(cfg["camera_matrix"], dtype=np.float64)
         if k_mat.size == 9:
