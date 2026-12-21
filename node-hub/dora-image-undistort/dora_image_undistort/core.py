@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -95,6 +96,12 @@ class UndistortConfig:
             raise ValueError(
                 f"Unsupported output_encoding '{out_enc}'; expected one of {OUTPUT_ENCODINGS}"
             )
+        raw_alpha = cfg.get("alpha", 0.0)
+        if isinstance(raw_alpha, bool):
+            raise ValueError(f"Invalid alpha: boolean value {raw_alpha!r} is not allowed")
+        alpha = float(raw_alpha)
+        if not (math.isfinite(alpha) and 0.0 <= alpha <= 1.0):
+            raise ValueError(f"alpha must be finite and in [0.0, 1.0], got {raw_alpha!r}")
 
         return cls(
             camera_model=model,
@@ -103,7 +110,7 @@ class UndistortConfig:
             camera_matrix=k_mat,
             distortion_coeffs=dist,
             use_optimal_new_camera_matrix=bool(cfg.get("use_optimal_new_camera_matrix", False)),
-            alpha=float(cfg.get("alpha", 0.0)),
+            alpha=alpha,
             interpolation=interp,
             frame_id=str(cfg.get("frame_id", "camera_color_optical_frame")),
             source=str(cfg.get("source", "o03_image_undistort")),

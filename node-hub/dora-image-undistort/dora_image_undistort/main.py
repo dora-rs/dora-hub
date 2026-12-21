@@ -140,13 +140,18 @@ def process_depth_event(
     stamp_ns = extract_stamp_ns(in_meta)
     frame_id = str(in_meta.get("frame_id") or cfg.frame_id)
 
+    up_val, up_rsn = resolve_propagated_validity(in_meta, default_reason_prefix="upstream_depth")
     try:
         depth_2d, out_pa_type, encoding, units, scale, null_count = _decode_depth_frame(
             value, in_meta, cfg.width, cfg.height
         )
     except Exception as exc:
-        val = "missing" if "Empty" in str(exc) else "rejected"
-        rsn = str(exc)
+        is_empty = "Empty" in str(exc)
+        if is_empty and up_val != "ok":
+            val, rsn = up_val, up_rsn
+        else:
+            val = "missing" if is_empty else "rejected"
+            rsn = str(exc)
         empty_type = (
             value.type
             if (
@@ -200,6 +205,7 @@ def process_image_event(
     stamp_ns = extract_stamp_ns(in_meta)
     frame_id = str(in_meta.get("frame_id") or cfg.frame_id)
 
+    up_val, up_rsn = resolve_propagated_validity(in_meta, default_reason_prefix="upstream_image")
     try:
         img, encoding = decode_image(
             value,
@@ -209,8 +215,12 @@ def process_image_event(
             fallback_encoding=cfg.default_input_encoding,
         )
     except Exception as exc:
-        validity = "missing" if "Empty" in str(exc) else "rejected"
-        rsn = f"image_decode_error: {exc}"
+        is_empty = "Empty" in str(exc)
+        if is_empty and up_val != "ok":
+            validity, rsn = up_val, up_rsn
+        else:
+            validity = "missing" if is_empty else "rejected"
+            rsn = f"image_decode_error: {exc}"
         out_meta = header_builder.build(
             stamp_ns=stamp_ns,
             frame_id=frame_id,

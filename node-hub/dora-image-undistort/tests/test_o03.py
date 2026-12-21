@@ -233,6 +233,9 @@ def test_o03_loads_issue7_multi_camera_and_fisheye_equidistant() -> None:
         ({"camera_model": "fisheye", "distortion_coeffs": [0.0, 0.0, 0.0, 0.0, 0.0]}, "exactly 4"),
         ({"camera_model": "pinhole", "distortion_coeffs": [0.0, 0.0, 0.0]}, "4/5/8/12/14"),
         ({"interpolation": "bicubic_invalid"}, "Unsupported interpolation"),
+        ({"alpha": float("nan")}, "alpha must be finite"),
+        ({"alpha": -0.1}, "alpha must be finite"),
+        ({"alpha": 1.2}, "alpha must be finite"),
     ],
 )
 def test_o03_config_validation_rejects_invalid_params(overrides: dict, match: str) -> None:
@@ -752,3 +755,21 @@ def test_o03_depth_rejects_same_count_dimension_mismatch_and_malformed_dims() ->
     ):
         p_bi, m_bi, v_bi, _ = process_image_event(mono_16, bad_img_meta, undist, hb, intr_meta)
         assert v_bi == "rejected" and len(p_bi) == 0 and validate_header(m_bi) == []
+
+    # 6. Empty depth/image frames carrying upstream rejected validity preserve upstream status & reason
+    _, md_er, vd_er, rd_er = process_depth_event(
+        pa.array([], type=pa.uint16()),
+        {"stamp_ns": -5, "validity": "rejected", "reason": "sensor_disconnected"},
+        undist,
+        hb,
+        intr_meta,
+    )
+    assert vd_er == "rejected" and rd_er == "sensor_disconnected" and validate_header(md_er) == []
+    _, mi_er, vi_er, ri_er = process_image_event(
+        pa.array([], type=pa.uint8()),
+        {"stamp_ns": -5, "validity": "rejected", "reason": "camera_disconnected"},
+        undist,
+        hb,
+        intr_meta,
+    )
+    assert vi_er == "rejected" and ri_er == "camera_disconnected" and validate_header(mi_er) == []
