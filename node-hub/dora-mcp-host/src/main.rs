@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use dora_node_api::{
     DoraNode, Event, MetadataParameters, Parameter,
-    arrow::array::{AsArray, StringArray},
+    arrow_v59::array::AsArray,
     dora_core::config::DataId,
     merged::{MergeExternalSend, MergedEvent},
 };
@@ -93,7 +93,7 @@ async fn main() -> eyre::Result<()> {
                         .iter()
                         .map(|msg| msg.to_texts().join("\n"))
                         .collect::<Vec<_>>();
-                    node.send_output(DataId::from(output), metadata, StringArray::from(texts))
+                    node.send_output(DataId::from(output), metadata, texts)
                         .context("failed to send dora output")?;
 
                     reply_channels.insert(call_id, (reply, 0_u32, Some(request.model)));
@@ -109,7 +109,7 @@ async fn main() -> eyre::Result<()> {
                     };
                     let (reply_channel, prompt_tokens, model) =
                         reply_channels.remove(call_id).context("no reply channel")?;
-                    let data = data.as_string::<i32>();
+                    let data = data.as_array().as_string::<i32>();
                     let data = data.iter().fold("".to_string(), |mut acc, s| {
                         if let Some(s) = s {
                             acc.push('\n');
@@ -159,7 +159,7 @@ async fn main() -> eyre::Result<()> {
                     tracing::info!("Input channel closed for id: {}", id);
                 }
                 event => {
-                    eyre::bail!("unexpected event: {:#?}", event)
+                    return Err(eyre::eyre!("unexpected event: {:#?}", event));
                 }
             },
         }
