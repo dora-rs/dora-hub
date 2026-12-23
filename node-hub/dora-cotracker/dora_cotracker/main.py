@@ -162,7 +162,8 @@ class VideoTrackingNode:
                     metadata = event["metadata"]
                     points_array = event["value"].to_numpy()
                     self.input_points = points_array.reshape((-1, 2)).tolist()
-                    self.accept_new_points = False
+                    # Without points nothing is tracked, so nothing would ever set this back to True.
+                    self.accept_new_points = not self.input_points
                     self.is_first_step = True
                 elif event["id"] == "boxes2d":
                     if not self.accept_new_points:
@@ -176,19 +177,13 @@ class VideoTrackingNode:
                     metadata = event["metadata"]
                     if isinstance(event["value"], pa.StructArray):
                         boxes2d = (
-                            event["value"]
+                            event["value"][0]
                             .get("bbox")
                             .values.to_numpy()
                             .reshape((-1, 4))
                         )
-                        _labels = (
-                            event["value"]
-                            .get("labels")
-                            .values.to_numpy(zero_copy_only=False)
-                        )
                     else:
                         boxes2d = event["value"].to_numpy().reshape((-1, 4))
-                        _labels = None
 
                     self.input_points = [
                         [
@@ -200,7 +195,8 @@ class VideoTrackingNode:
                     ]
 
                     self.is_first_step = True
-                    self.accept_new_points = False
+                    # Without points nothing is tracked, so nothing would ever set this back to True.
+                    self.accept_new_points = not self.input_points
 
 
 def main():
