@@ -1,0 +1,23 @@
+# Standalone example dataflow for O-04 (dora-depth-to-pointcloud)
+# Run from dora-hub repo root: dora run examples/dora-depth-to-pointcloud/dataflow.yml
+nodes:
+  - id: demo-source
+    path: source.py
+    inputs:
+      tick: dora/timer/millis/25
+    outputs:
+      - depth
+
+  - id: o04-depth-to-pc
+    path: dora-depth-to-pointcloud
+    inputs:
+      depth: demo-source/depth
+    outputs:
+      - pointcloud
+    env:
+      CONFIG_PATH: ../../node-hub/dora-depth-to-pointcloud/config.yaml
+
+  - id: demo-check
+    path: check.py
+    inputs:
+      pointcloud: o04-depth-to-pc/pointcloud
