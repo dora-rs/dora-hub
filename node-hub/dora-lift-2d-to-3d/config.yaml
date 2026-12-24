@@ -1,0 +1,36 @@
+# O-13 2D -> 3D Lifting Configuration (SI units: meters)
+source: o13_lift_2d_to_3d
+operator_version: "0.1.0"
+frame_id: camera_color_optical_frame
+
+# Input pairing source: "depth" | "pointcloud" | "auto" (prefers depth, falls back to pointcloud)
+input_mode: auto
+
+# Camera intrinsics (auto-updated when O-03 image/bbox metadata declares camera_matrix/focal)
+width: 640
+height: 480
+fx: 600.0
+fy: 600.0
+cx: 320.0
+cy: 240.0
+
+depth_scale: 0.001
+min_depth: 0.1
+max_depth: 10.0
+
+# Inner ROI shrink ratio (0.6 = center 60% of bbox to reject background bleed)
+roi_shrink_ratio: 0.6
+# Outlier rejection: "iqr" | "mad" | "none"
+outlier_method: iqr
+
+# Minimum valid depth requirements before marking item_validity = "low_confidence"
+min_valid_points: 10
+min_valid_ratio: 0.05
+
+# Timestamp alignment window between O-11 bbox and depth/pointcloud frames
+sync_window_ms: 100.0
+max_stale_ms: 500.0
+# Bidirectional async wait: hold bbox briefly if depth/pointcloud lags behind O-11
+exact_sync_tol_ms: 2.0
+max_pending_bboxes: 2
+buffer_size: 16
