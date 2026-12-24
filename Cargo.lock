@@ -4418,7 +4418,7 @@ dependencies = [
 name = "dora-object-to-pose"
 version = "0.5.0"
 dependencies = [
- "dora-node-api 0.5.0",
+ "dora-node-api 1.1.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "eyre",
  "pyo3",
 ]

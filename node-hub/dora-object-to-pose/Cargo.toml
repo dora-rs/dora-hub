@@ -1,13 +1,13 @@
 [package]
 name = "dora-object-to-pose"
 version.workspace = true
-rust-version.workspace = true
+rust-version = "1.95.0"
 edition.workspace = true
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
-dora-node-api = { workspace = true }
+dora-node-api = { version = "=1.1.0", default-features = false, features = ["arrow-v59"] }
 eyre = "0.6.8"
 pyo3 = { workspace = true, features = [
     "extension-module",

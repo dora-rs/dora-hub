@@ -29,8 +29,9 @@ inputs:
     required: true
     description: >-
       UInt16 depth frame (millimetres), row-major width*height. Optional
-      metadata parameters `height`, `width`, `focal` (ListInt[2]),
-      `resolution` (ListInt[2]) override the projection defaults.
+      metadata parameters `height`, `width`, `focal` or
+      `focal_length`, and `resolution` or `principal_point` (two integers or
+      floats each), override the projection defaults.
   masks:
     required: false
     description: >-
