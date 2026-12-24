@@ -590,7 +590,7 @@ def test_o13_uint16_arrow_null_depth_nonfinite_bbox_and_float32_focal_bounds() -
     with pytest.raises(ValueError, match="null bytes"):
         decode_bboxes2d(pa.array([91, None, 93, 32], type=pa.uint8()))
 
-    # Depth resolution mismatch against calibrated intrinsics must be rejected (never silently mis-projected)
+    # Depth resolution mismatch against calibrated intrinsics must be rejected (never silently misprojected)
     mm_buf: deque = deque(
         [(1_000_000_000, np.full((2, 2), 1.0, dtype=np.float32), "cam_d", "ok", "")]
     )
