@@ -1,0 +1,27 @@
+# Standalone example dataflow for O-13 (dora-lift-2d-to-3d)
+# Run from dora-hub repo root: dora run examples/dora-lift-2d-to-3d/dataflow.yml
+nodes:
+  - id: demo-source
+    path: source.py
+    inputs:
+      tick: dora/timer/millis/25
+    outputs:
+      - depth
+      - bbox
+
+  - id: o13-lift
+    path: dora-lift-2d-to-3d
+    inputs:
+      depth: demo-source/depth
+      bbox: demo-source/bbox
+    outputs:
+      - detections3d
+      - boxes3d
+    env:
+      CONFIG_PATH: ../../node-hub/dora-lift-2d-to-3d/config.yaml
+
+  - id: demo-check
+    path: check.py
+    inputs:
+      detections3d: o13-lift/detections3d
+      boxes3d: o13-lift/boxes3d

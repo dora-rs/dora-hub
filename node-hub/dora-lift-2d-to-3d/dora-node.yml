@@ -1,0 +1,77 @@
+apiVersion: 1
+name: dora-lift-2d-to-3d
+namespace: dora-rs
+description: >-
+  Lift 2D object detections (dora-yolo / O-11 format) combined with aligned
+  depth maps or O-04 metric point clouds and O-03 camera intrinsics into a 3D
+  detection list in meters. Explicitly marks missing or sparse depth as
+  low_confidence without silently dropping detections (O-13).
+categories: [transform, robot]
+keywords: [2d-to-3d, lifting, depth, object-detection, yolo, o-13]
+runtime: python
+entrypoint: dora-lift-2d-to-3d
+build: pip install .
+dora: ">=1.1.0,<2"
+platforms: [linux-x86_64, linux-aarch64]
+inputs:
+  bbox:
+    required: true
+    description: >-
+      2D detections in dora-yolo StructArray format (bbox, conf, labels) with
+      format=xyxy|xywh, or flat 4N numeric array / JSON fallback.
+  depth:
+    required: false
+    description: Aligned depth frame (uint16 mm or float32 m), buffered by stamp_ns.
+  pointcloud:
+    required: false
+    description: Optional O-04 3D point cloud (meters, camera optical frame), buffered by stamp_ns.
+  image:
+    required: false
+    description: Optional O-03 undistorted image stream used solely to auto-sync declared output intrinsics.
+  masks:
+    required: false
+    description: Optional flattened boolean/float32 instance masks (O-12 SAM 2 / dora-object-to-pose format) lifted using aligned depth.
+outputs:
+  detections3d:
+    description: >-
+      Typed Arrow StructArray of 3D detections (label, confidence, x/y/z in m,
+      size_x/y/z in m, bbox_2d, valid_depth_points, valid_depth_ratio,
+      item_validity, item_reason) with SOW 4.2 7-field header.
+  boxes3d:
+    description: >-
+      dora-rerun compatible boxes3d projection (center_size) for finite 3D
+      detections with primitive=boxes3d.
+env:
+  CONFIG_PATH:
+    type: string
+    default: ""
+    description: Optional path to YAML configuration (defaults to packaged dora_lift_2d_to_3d/config.yaml).
+  METRICS_OUT:
+    type: string
+    default: ""
+    description: Optional JSON path to write P50/P95 latency metrics on exit.
+  INPUT_MODE:
+    type: string
+    default: ""
+    description: Optional runtime override for 3D source selection (auto | depth | pointcloud).
+  DIAG_INTERVAL_FRAMES:
+    type: string
+    default: "0"
+    description: Optional structured diagnostic heartbeat interval in frames (0 disables).
+  DIAG_LOG_ALERTS:
+    type: string
+    default: "false"
+    description: Emit structured JSON alerts to stderr whenever validity != ok.
+example: |
+  nodes:
+    - id: o13-lift
+      path: dora-lift-2d-to-3d
+      inputs:
+        bbox: o11-yolo/bbox
+        depth: camera/depth
+        pointcloud: o04-depth-to-pc/pointcloud
+      outputs:
+        - detections3d
+        - boxes3d
+      env:
+        CONFIG_PATH: node-hub/dora-lift-2d-to-3d/config.yaml
