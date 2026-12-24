@@ -23,13 +23,17 @@ class VideoTrackingNode:
         self.window_frames = deque(maxlen=self.buffer_size)
         self.is_first_step = True
         self.accept_new_points = True
+        self.frame_count = 0
         self.clicked_points = []
+        self.clicked_frames = []  # frame_count when each point was clicked
         self.input_points = []
+        self.input_frame = 0  # frame_count when input_points arrived
         self.input_masks = []
 
     def mouse_callback(self, event, x, y, flags, param):
         if event == cv2.EVENT_LBUTTONDOWN:
             self.clicked_points.append([x, y])
+            self.clicked_frames.append(self.frame_count)
             self.is_first_step = True
             # print(f"Clicked point added at: ({x}, {y})")
 
@@ -47,8 +51,16 @@ class VideoTrackingNode:
             # Reshape to [B,T,C,H,W]
             video_chunk = video_chunk.permute(0, 3, 1, 2)[None]
             query_points = torch.tensor(all_points, device=self.device).float()
-            time_dim = torch.zeros(len(all_points), 1, device=self.device)
-            queries = torch.cat([time_dim, query_points], dim=1).unsqueeze(0)
+            # Query each point on the frame it came from. The first step only stores
+            # the queries, so they refer to the next window, which starts one frame later.
+            window_start = self.frame_count - self.buffer_size + 2
+            point_frames = [self.input_frame] * len(self.input_points)
+            point_frames += self.clicked_frames
+            query_times = torch.tensor(
+                [[max(0, frame - window_start)] for frame in point_frames],
+                device=self.device,
+            ).float()
+            queries = torch.cat([query_times, query_points], dim=1).unsqueeze(0)
             # Track points
             pred_tracks, pred_visibility = self.model(
                 video_chunk,
@@ -144,6 +156,7 @@ class VideoTrackingNode:
                     )
                     # Add frame to tracking window
                     self.window_frames.append(frame)
+                    self.frame_count += 1
                     original_frame, tracked_frame = self.process_tracking(frame)
                     if original_frame is not None and tracked_frame is not None:
                         self.node.send_output(
@@ -162,6 +175,7 @@ class VideoTrackingNode:
                     metadata = event["metadata"]
                     points_array = event["value"].to_numpy()
                     self.input_points = points_array.reshape((-1, 2)).tolist()
+                    self.input_frame = self.frame_count
                     # Without points nothing is tracked, so nothing would ever set this back to True.
                     self.accept_new_points = not self.input_points
                     self.is_first_step = True
@@ -193,6 +207,7 @@ class VideoTrackingNode:
                         for i in range(4, 7)
                         for x_min, y_min, x_max, y_max in boxes2d
                     ]
+                    self.input_frame = self.frame_count
 
                     self.is_first_step = True
                     # Without points nothing is tracked, so nothing would ever set this back to True.
