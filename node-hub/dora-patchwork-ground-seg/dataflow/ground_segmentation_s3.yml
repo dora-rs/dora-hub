@@ -1,0 +1,31 @@
+# 场景 3：8° 上坡 + 坡面目标（tests/scenarios/scenario_03_slope_8deg.pcd）
+#
+#   dora run dataflow/ground_segmentation_s3.yml
+#
+# 地面为坡面 z = 0.1405*x - 1.723（沿 +x 上坡 8°），坡面上有两辆车和一个墙垛。
+# 抽查点：坡面地面点、坡上车辆顶面点、墙面点。
+nodes:
+  - id: lidar_replay
+    path: ../build/pointcloud_replay
+    args: ../tests/scenarios/scenario_03_slope_8deg.pcd 10 5
+    outputs:
+      - pointcloud
+
+  - id: ground_segmentation
+    path: ../build/ground_segmentation_node
+    args: ../config/ground_segmentation.json
+    inputs:
+      pointcloud: lidar_replay/pointcloud
+    outputs:
+      - ground_pointcloud
+      - nonground_pointcloud
+      - ground_segmentation_info
+
+  - id: ground_sink
+    path: ../build/ground_sink
+    args: sink_output/s3 --expect-frames 5 --expect-input-points 41302 --plane 0.1405,0,-1.723 --ground-tol 0.20 --min-ground-ratio 0.70 --probe 8,3,-0.599,ground --probe 16,2,0.525,ground --probe 26,-6,1.93,ground --probe 10,0,2.182,nonground --probe 28,-8,3.2,nonground --max-avg-ms 100
+    inputs:
+      pointcloud: lidar_replay/pointcloud
+      ground_pointcloud: ground_segmentation/ground_pointcloud
+      nonground_pointcloud: ground_segmentation/nonground_pointcloud
+      ground_segmentation_info: ground_segmentation/ground_segmentation_info

@@ -1,0 +1,30 @@
+# 场景 2：平地 + 多目标 / 远距（tests/scenarios/scenario_02_flat_urban.pcd）
+#
+#   dora run dataflow/ground_segmentation_s2.yml
+#
+# 目标分布在 8~40 m，另有 2 段墙面；地面为 z = -1.723 的水平面。
+nodes:
+  - id: lidar_replay
+    path: ../build/pointcloud_replay
+    args: ../tests/scenarios/scenario_02_flat_urban.pcd 10 5
+    outputs:
+      - pointcloud
+
+  - id: ground_segmentation
+    path: ../build/ground_segmentation_node
+    args: ../config/ground_segmentation.json
+    inputs:
+      pointcloud: lidar_replay/pointcloud
+    outputs:
+      - ground_pointcloud
+      - nonground_pointcloud
+      - ground_segmentation_info
+
+  - id: ground_sink
+    path: ../build/ground_sink
+    args: sink_output/s2 --expect-frames 5 --expect-input-points 43979 --plane 0,0,-1.723 --ground-tol 0.20 --min-ground-ratio 0.80 --probe 30,-10,-1.723,ground --probe 30.5,3.5,-0.823,nonground --probe 18.0,-12,-0.5,nonground --max-avg-ms 100
+    inputs:
+      pointcloud: lidar_replay/pointcloud
+      ground_pointcloud: ground_segmentation/ground_pointcloud
+      nonground_pointcloud: ground_segmentation/nonground_pointcloud
+      ground_segmentation_info: ground_segmentation/ground_segmentation_info
