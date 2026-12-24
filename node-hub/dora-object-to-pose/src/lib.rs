@@ -1,7 +1,7 @@
 use core::f32;
 use dora_node_api::{
-    DoraNode, Event, IntoArrow, Parameter,
-    arrow::{
+    DoraNode, Event, MetadataParameters, Parameter,
+    arrow_v59::{
         array::{AsArray, UInt8Array, UInt16Array},
         datatypes::{Float32Type, Int64Type},
     },
@@ -9,6 +9,18 @@ use dora_node_api::{
 };
 use eyre::Result;
 use std::collections::HashMap;
+
+/// Reads the first pair found under one of `keys`. Camera nodes don't agree on
+/// the names of the intrinsics, and send them as integers or floats.
+fn read_pair(parameters: &MetadataParameters, keys: &[&str], default: [f32; 2]) -> [f32; 2] {
+    keys.iter()
+        .find_map(|key| match parameters.get(*key)? {
+            Parameter::ListInt(v) if v.len() >= 2 => Some([v[0] as f32, v[1] as f32]),
+            Parameter::ListFloat(v) if v.len() >= 2 => Some([v[0] as f32, v[1] as f32]),
+            _ => None,
+        })
+        .unwrap_or(default)
+}
 
 fn points_to_pose(points: &[(f32, f32, f32)]) -> Vec<f32> {
     let (
@@ -80,8 +92,8 @@ pub fn lib_main() -> Result<()> {
     let mut depth_frame = None;
     let mut width = 640;
     let mut height = 640;
-    let mut focal_length = vec![605, 605];
-    let mut resolution = vec![605, 605];
+    let mut focal_length = [605., 605.];
+    let mut resolution = [605., 605.];
     let camera_pitch = std::env::var("CAMERA_PITCH")
         .unwrap_or("2.47".to_string())
         .parse::<f32>()
@@ -94,7 +106,7 @@ pub fn lib_main() -> Result<()> {
         if let Event::Input { id, metadata, data } = event {
             match id.as_str() {
                 "image" => {
-                    let buffer: &UInt8Array = data.as_any().downcast_ref().unwrap();
+                    let buffer: &UInt8Array = data.as_array().as_any().downcast_ref().unwrap();
                     image_cache.insert(id.clone(), buffer.values().to_vec());
                 }
                 "depth" => {
@@ -111,41 +123,34 @@ pub fn lib_main() -> Result<()> {
                         } else {
                             width
                         };
-                    focal_length = if let Some(Parameter::ListInt(focals)) =
-                        metadata.parameters.get("focal")
-                    {
-                        focals.to_vec()
-                    } else {
-                        vec![605, 605]
-                    };
-                    resolution = if let Some(Parameter::ListInt(resolution)) =
-                        metadata.parameters.get("resolution")
-                    {
-                        resolution.to_vec()
-                    } else {
-                        vec![640, 480]
-                    };
-                    let buffer: &UInt16Array = data.as_any().downcast_ref().unwrap();
+                    focal_length = read_pair(
+                        &metadata.parameters,
+                        &["focal", "focal_length"],
+                        [605., 605.],
+                    );
+                    resolution = read_pair(
+                        &metadata.parameters,
+                        &["resolution", "principal_point"],
+                        [640., 480.],
+                    );
+                    let buffer: &UInt16Array = data.as_array().as_any().downcast_ref().unwrap();
 
                     depth_frame = Some(buffer.clone());
                 }
                 "masks" => {
-                    let masks = if let Some(data) = data.as_primitive_opt::<Float32Type>() {
-                        let data = data
-                            .iter()
-                            .map(|x| if let Some(x) = x { x > 0. } else { false })
-                            .collect::<Vec<_>>();
-                        data
-                    } else if let Some(data) = data.as_boolean_opt() {
-                        let data = data
-                            .iter()
-                            .map(|x| x.unwrap_or_default())
-                            .collect::<Vec<_>>();
-                        data
-                    } else {
-                        println!("Got unexpected data type: {}", data.data_type());
-                        continue;
-                    };
+                    let masks =
+                        if let Some(data) = data.as_array().as_primitive_opt::<Float32Type>() {
+                            data.iter()
+                                .map(|x| if let Some(x) = x { x > 0. } else { false })
+                                .collect::<Vec<_>>()
+                        } else if let Some(data) = data.as_array().as_boolean_opt() {
+                            data.iter()
+                                .map(|x| x.unwrap_or_default())
+                                .collect::<Vec<_>>()
+                        } else {
+                            println!("Got unexpected data type: {}", data.as_array().data_type());
+                            continue;
+                        };
 
                     let outputs: Vec<Vec<f32>> = masks
                         .chunks(height as usize * width as usize)
@@ -167,10 +172,8 @@ pub fn lib_main() -> Result<()> {
                                         }
 
                                         if data[i] {
-                                            let y = (u - resolution[0] as f32) * z
-                                                / focal_length[0] as f32;
-                                            let x = (v - resolution[1] as f32) * z
-                                                / focal_length[1] as f32;
+                                            let y = (u - resolution[0]) * z / focal_length[0];
+                                            let x = (v - resolution[1]) * z / focal_length[1];
                                             let new_x = sin_theta * z + cos_theta * x;
                                             let new_y = -y;
                                             let new_z = cos_theta * z - sin_theta * x;
@@ -199,14 +202,10 @@ pub fn lib_main() -> Result<()> {
                         Parameter::String("xyzrpy".to_string()),
                     );
 
-                    node.send_output(
-                        DataId::from("pose".to_string()),
-                        metadata,
-                        flatten_data.into_arrow(),
-                    )?;
+                    node.send_output(DataId::from("pose".to_string()), metadata, flatten_data)?;
                 }
                 "boxes2d" => {
-                    if let Some(data) = data.as_primitive_opt::<Int64Type>() {
+                    if let Some(data) = data.as_array().as_primitive_opt::<Int64Type>() {
                         let values = data.values();
                         let outputs: Vec<Vec<f32>> = values
                             .chunks(4)
@@ -232,10 +231,8 @@ pub fn lib_main() -> Result<()> {
                                                 return;
                                             }
                                             if u > x_min && u < x_max && v > y_min && v < y_max {
-                                                let y = (u - resolution[0] as f32) * z
-                                                    / focal_length[0] as f32;
-                                                let x = (v - resolution[1] as f32) * z
-                                                    / focal_length[1] as f32;
+                                                let y = (u - resolution[0]) * z / focal_length[0];
+                                                let x = (v - resolution[1]) * z / focal_length[1];
                                                 let new_x = sin_theta * z + cos_theta * x;
                                                 let new_y = -y;
                                                 let new_z = cos_theta * z - sin_theta * x;
@@ -271,11 +268,7 @@ pub fn lib_main() -> Result<()> {
                             Parameter::String("xyzrpy".to_string()),
                         );
 
-                        node.send_output(
-                            DataId::from("pose".to_string()),
-                            metadata,
-                            flatten_data.into_arrow(),
-                        )?;
+                        node.send_output(DataId::from("pose".to_string()), metadata, flatten_data)?;
                     }
                 }
                 other => eprintln!("Received input `{other}`"),
@@ -306,4 +299,37 @@ fn dora_object_to_pose(_py: Python, m: Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(py_main, &m)?)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DEFAULT: [f32; 2] = [605., 605.];
+
+    fn focal(key: &str, value: Parameter) -> [f32; 2] {
+        let parameters = MetadataParameters::from([(key.to_string(), value)]);
+        read_pair(&parameters, &["focal", "focal_length"], DEFAULT)
+    }
+
+    #[test]
+    fn reads_both_focal_names() {
+        // dora-ios-lidar sends `focal`, dora-pyrealsense sends `focal_length`.
+        for key in ["focal", "focal_length"] {
+            assert_eq!(focal(key, Parameter::ListInt(vec![910, 912])), [910., 912.]);
+        }
+    }
+
+    #[test]
+    fn reads_float_intrinsics() {
+        // dora-image-undistort sends floats.
+        let value = Parameter::ListFloat(vec![910.5, 912.5]);
+        assert_eq!(focal("focal", value), [910.5, 912.5]);
+    }
+
+    #[test]
+    fn falls_back_when_missing_or_too_short() {
+        assert_eq!(focal("other", Parameter::ListInt(vec![1, 2])), DEFAULT);
+        assert_eq!(focal("focal", Parameter::ListInt(vec![910])), DEFAULT);
+    }
 }
