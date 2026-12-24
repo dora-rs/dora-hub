@@ -1,0 +1,23 @@
+# Standalone example dataflow for O-03 (dora-image-undistort)
+# Run from dora-hub repo root: dora run examples/dora-image-undistort/dataflow.yml
+nodes:
+  - id: demo-source
+    path: source.py
+    inputs:
+      tick: dora/timer/millis/20
+    outputs:
+      - image
+
+  - id: o03-undistort
+    path: dora-image-undistort
+    inputs:
+      image: demo-source/image
+    outputs:
+      - image
+    env:
+      CONFIG_PATH: ../../node-hub/dora-image-undistort/config.yaml
+
+  - id: demo-check
+    path: check.py
+    inputs:
+      image: o03-undistort/image
