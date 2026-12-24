@@ -1,0 +1,54 @@
+apiVersion: 1
+name: dora-pointcloud-to-laserscan
+namespace: dora-rs
+description: >-
+  Project a 3D point cloud within a configurable height band into a 2D
+  LaserScan (ROS-free port of ros-perception/pointcloud_to_laserscan, BSD).
+  Supports dora-hub flat float32, StructArray, DORA_NAV FLIO v1, and DORA_NAV
+  XYZI point cloud inputs (O-19).
+categories: [transform, filter]
+keywords: [pointcloud, laserscan, lidar, 2d-scan, navigation, o-19]
+runtime: python
+entrypoint: dora-pointcloud-to-laserscan
+build: pip install .
+dora: ">=1.1.0,<2"
+platforms: [linux-x86_64, linux-aarch64]
+inputs:
+  pointcloud:
+    required: true
+    description: >-
+      3D point cloud in meters (flat float32 xyz/xyzi, Arrow StructArray,
+      DORA_NAV FLIO v1 uint8, or DORA_NAV legacy XYZI uint8).
+outputs:
+  laserscan:
+    description: >-
+      2D LaserScan (default typed Arrow StructArray matching ROS 2
+      sensor_msgs/LaserScan fields; optional JSON mode) carrying SOW 4.2
+      7-field metadata header (units: m, rad, s).
+env:
+  CONFIG_PATH:
+    type: string
+    default: ""
+    description: Optional path to YAML configuration (defaults to packaged dora_pointcloud_to_laserscan/config.yaml).
+  METRICS_OUT:
+    type: string
+    default: ""
+    description: Optional JSON path to write P50/P95 latency metrics on exit.
+  DIAG_INTERVAL_FRAMES:
+    type: string
+    default: "0"
+    description: Optional structured diagnostic heartbeat interval in frames (0 disables).
+  DIAG_LOG_ALERTS:
+    type: string
+    default: "false"
+    description: Emit structured JSON alerts to stderr whenever validity != ok.
+example: |
+  nodes:
+    - id: o19-pc-to-scan
+      path: dora-pointcloud-to-laserscan
+      inputs:
+        pointcloud: o04-depth-to-pc/pointcloud
+      outputs:
+        - laserscan
+      env:
+        CONFIG_PATH: node-hub/dora-pointcloud-to-laserscan/config.yaml

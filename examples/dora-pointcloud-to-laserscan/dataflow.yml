@@ -1,0 +1,23 @@
+# Standalone example dataflow for O-19 (dora-pointcloud-to-laserscan)
+# Run from dora-hub repo root: dora run examples/dora-pointcloud-to-laserscan/dataflow.yml
+nodes:
+  - id: demo-source
+    path: source.py
+    inputs:
+      tick: dora/timer/millis/20
+    outputs:
+      - pointcloud
+
+  - id: o19-pc-to-scan
+    path: dora-pointcloud-to-laserscan
+    inputs:
+      pointcloud: demo-source/pointcloud
+    outputs:
+      - laserscan
+    env:
+      CONFIG_PATH: ../../node-hub/dora-pointcloud-to-laserscan/config.yaml
+
+  - id: demo-check
+    path: check.py
+    inputs:
+      laserscan: o19-pc-to-scan/laserscan
