@@ -303,11 +303,11 @@ class Lift2DTo3DEstimator:
         bh = y2 - y1
         margin_x = int(round(bw * (1.0 - ratio) * 0.5))
         margin_y = int(round(bh * (1.0 - ratio) * 0.5))
-        ix1 = min(x2 - 1, x1 + margin_x)
-        ix2 = max(ix1 + 1, x2 - margin_x)
-        iy1 = min(y2 - 1, y1 + margin_y)
-        iy2 = max(iy1 + 1, y2 - margin_y)
-        return ix1, iy1, ix2, iy2
+        inner_x1 = min(x2 - 1, x1 + margin_x)
+        inner_x2 = max(inner_x1 + 1, x2 - margin_x)
+        inner_y1 = min(y2 - 1, y1 + margin_y)
+        inner_y2 = max(inner_y1 + 1, y2 - margin_y)
+        return inner_x1, inner_y1, inner_x2, inner_y2
 
     def _estimate_from_xyz_samples(
         self,
@@ -486,7 +486,7 @@ class Lift2DTo3DEstimator:
                 continue
 
             full_area = (x2 - x1) * (y2 - y1)
-            ix1, iy1, ix2, iy2 = self._compute_inner_roi(x1, y1, x2, y2)
+            inner_x1, inner_y1, inner_x2, inner_y2 = self._compute_inner_roi(x1, y1, x2, y2)
 
             def _extract_xyz(rx1: int, ry1: int, rx2: int, ry2: int) -> np.ndarray:
                 patch = depth_m[ry1:ry2, rx1:rx2]
@@ -507,10 +507,10 @@ class Lift2DTo3DEstimator:
                     y_v = (v_abs - np.float32(cfg.cy)) * z_v / np.float32(cfg.fy)
                 return np.stack([x_v, y_v, z_v], axis=-1)
 
-            xyz = _extract_xyz(ix1, iy1, ix2, iy2)
-            roi_area = (ix2 - ix1) * (iy2 - iy1)
+            xyz = _extract_xyz(inner_x1, inner_y1, inner_x2, inner_y2)
+            roi_area = (inner_x2 - inner_x1) * (inner_y2 - inner_y1)
             if xyz.shape[0] < cfg.min_valid_points and (
-                ix1 != x1 or ix2 != x2 or iy1 != y1 or iy2 != y2
+                inner_x1 != x1 or inner_x2 != x2 or inner_y1 != y1 or inner_y2 != y2
             ):
                 full_xyz = _extract_xyz(x1, y1, x2, y2)
                 if full_xyz.shape[0] > xyz.shape[0]:
@@ -620,12 +620,12 @@ class Lift2DTo3DEstimator:
                 )
                 continue
 
-            ix1, iy1, ix2, iy2 = self._compute_inner_roi(x1, y1, x2, y2)
-            mask_inner = (u >= ix1) & (u < ix2) & (v >= iy1) & (v < iy2)
+            inner_x1, inner_y1, inner_x2, inner_y2 = self._compute_inner_roi(x1, y1, x2, y2)
+            mask_inner = (u >= inner_x1) & (u < inner_x2) & (v >= inner_y1) & (v < inner_y2)
             sub = pts[mask_inner]
-            roi_area = (ix2 - ix1) * (iy2 - iy1)
+            roi_area = (inner_x2 - inner_x1) * (inner_y2 - inner_y1)
             if sub.shape[0] < cfg.min_valid_points and (
-                ix1 != x1 or ix2 != x2 or iy1 != y1 or iy2 != y2
+                inner_x1 != x1 or inner_x2 != x2 or inner_y1 != y1 or inner_y2 != y2
             ):
                 mask_full = (u >= x1) & (u < x2) & (v >= y1) & (v < y2)
                 full_sub = pts[mask_full]
