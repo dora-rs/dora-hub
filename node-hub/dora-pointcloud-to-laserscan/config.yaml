@@ -1,0 +1,29 @@
+# O-19 PointCloud to LaserScan Configuration (SI units: m, rad, s)
+# Ported from ros-perception/pointcloud_to_laserscan (humble, BSD-3-Clause)
+source: o19_pointcloud_to_laserscan
+operator_version: "0.1.0"
+frame_id: laser_frame
+preserve_input_frame: true
+
+# Height band filter (meters, along Z axis)
+min_height: -0.5
+max_height: 1.5
+
+# Angular scan bounds and resolution (radians)
+angle_min: -3.141592653589793
+angle_max: 3.141592653589793
+angle_increment: 0.017453292519943295   # 1.0 deg = pi/180 rad
+
+# Range bounds (meters)
+range_min: 0.1
+range_max: 30.0
+
+# Timing metadata (seconds)
+scan_time: 0.1
+
+# Empty ray fill behavior (identical to ROS 2 pointcloud_to_laserscan)
+use_inf: true
+inf_epsilon: 1.0
+
+# Output encoding: "arrow" (typed StructArray) | "json" (DORA_NAV JSON UTF-8 uint8)
+output_encoding: arrow
