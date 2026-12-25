@@ -2,7 +2,6 @@
 
 import os
 
-import numpy as np
 import pyarrow as pa
 from dora import Node
 from reachy2_sdk import ReachySDK
@@ -85,12 +84,11 @@ def main():
                 (depth_frame, _) = reachy.cameras.depth.get_depth_frame()
 
                 if params is not None and depth_frame is not None:
-                    depth_frame = depth_frame.ravel().astype(np.float64) / 1_000.0
-
                     node.send_output(
                         "depth",
-                        pa.array(depth_frame),
+                        pa.array(depth_frame.ravel()),
                         metadata={
+                            "encoding": "mono16",
                             "width": width,
                             "height": height,
                             "focal": [int(k[0, 0]), int(k[1, 1])],
