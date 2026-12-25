@@ -12,9 +12,9 @@ coordinates on `points2d`. If no landmarks are found it prints
 `No pose landmarks detected.`
 
 If an input whose id contains `depth` has been received, its frame and
-`focal_length`/`resolution` metadata are cached and used to additionally lift
-each landmark into a 3D coordinate, emitted on `points3d`. Without a prior depth
-input, only `points2d` is produced.
+`focal` (or `focal_length`) and `resolution` metadata are cached and used to
+additionally lift each landmark into a 3D coordinate, emitted on `points3d`.
+Without a prior depth input, only `points2d` is produced.
 
 ## Inputs
 
@@ -22,8 +22,8 @@ input, only `points2d` is produced.
   so any input id containing `image` qualifies. Requires `encoding`, `width`,
   and `height` metadata.
 - **depth** (optional) — depth frame; matched by substring (id containing
-  `depth`). Requires `encoding`, `width`, `height`, `focal_length`, and
-  `resolution` metadata.
+  `depth`). Requires `encoding`, `width`, `height`, `focal` (or
+  `focal_length`), and `resolution` metadata.
 
 ## Outputs
 
@@ -34,7 +34,13 @@ input, only `points2d` is produced.
 
 ## Environment variables
 
-None.
+- `MODEL_PATH`: path to a MediaPipe pose landmarker `.task` file. By default the
+  full model is downloaded on first use and cached in `~/.cache/dora-mediapipe`.
+
+## System requirements
+
+MediaPipe needs EGL and OpenGL ES. On a Linux machine without a desktop, install
+them with `sudo apt install libegl1 libgles2`.
 
 ## Usage
 
