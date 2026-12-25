@@ -24,8 +24,9 @@ inputs:
     required: false
     description: >-
       Box prompts. Plain Arrow array of xyxy boxes (or a StructArray with `bbox`
-      and `labels`); metadata must carry `encoding: xyxy` and `image_id` matching
-      a previously received image input id. Triggers a `masks` output.
+      and `labels`); metadata must carry `format: xyxy` (or `encoding: xyxy`) and
+      may carry `image_id` (defaults to the first cached image). Triggers a
+      `masks` output.
   points:
     required: false
     description: >-
