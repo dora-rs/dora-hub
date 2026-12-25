@@ -1,15 +1,40 @@
 """TODO: Add docstring."""
 
+import os
+import time
+import urllib.request
+from pathlib import Path
+
 import cv2
 import mediapipe as mp
 import numpy as np
 import pyarrow as pa
 from dora import Node
 
-# Initialiser MediaPipe Pose
-mp_pose = mp.solutions.pose
-pose = mp_pose.Pose()
-mp_draw = mp.solutions.drawing_utils
+MODEL_URL = (
+    "https://storage.googleapis.com/mediapipe-models/pose_landmarker/"
+    "pose_landmarker_full/float16/1/pose_landmarker_full.task"
+)
+
+
+def load_landmarker():
+    """Create the pose landmarker, downloading its model on first use."""
+    model_path = os.getenv("MODEL_PATH")
+    if not model_path:
+        cached = Path.home() / ".cache" / "dora-mediapipe" / Path(MODEL_URL).name
+        if not cached.exists():
+            cached.parent.mkdir(parents=True, exist_ok=True)
+            partial = cached.with_suffix(f".{os.getpid()}.part")
+            urllib.request.urlretrieve(MODEL_URL, partial)
+            partial.replace(cached)
+        model_path = str(cached)
+
+    vision = mp.tasks.vision
+    options = vision.PoseLandmarkerOptions(
+        base_options=mp.tasks.BaseOptions(model_asset_path=model_path),
+        running_mode=vision.RunningMode.VIDEO,
+    )
+    return vision.PoseLandmarker.create_from_options(options)
 
 
 def get_3d_coordinates(landmark, depth_frame, w, h, resolution, focal_length):
@@ -72,6 +97,8 @@ def get_image(event: dict) -> np.ndarray:
 def main():
     """TODO: Add docstring."""
     node = Node()
+    landmarker = load_landmarker()
+    timestamp_ms = 0
     depth = None
     focal_length = None
     resolution = None
@@ -83,13 +110,21 @@ def main():
                 rgb_image = get_image(event)
                 width = rgb_image.shape[1]
                 height = rgb_image.shape[0]
-                pose_results = pose.process(rgb_image)
-                if pose_results.pose_landmarks:
-                    values = pose_results.pose_landmarks.landmark
+                # Video mode needs a strictly increasing timestamp.
+                timestamp_ms = max(timestamp_ms + 1, time.monotonic_ns() // 1_000_000)
+                results = landmarker.detect_for_video(
+                    mp.Image(
+                        image_format=mp.ImageFormat.SRGB,
+                        data=np.ascontiguousarray(rgb_image),
+                    ),
+                    timestamp_ms,
+                )
+                if results.pose_landmarks:
+                    landmarks = results.pose_landmarks[0]
                     values = np.array(
                         [
                             [landmark.x * width, landmark.y * height]
-                            for landmark in pose_results.pose_landmarks.landmark
+                            for landmark in landmarks
                         ]
                     )
                     # Warning: Make sure to add my_output_id and my_input_id within the dataflow.
@@ -109,7 +144,7 @@ def main():
                                     resolution,
                                     focal_length,
                                 )
-                                for landmark in pose_results.pose_landmarks.landmark
+                                for landmark in landmarks
                             ]
                         )
                         # Warning: Make sure to add my_output_id and my_input_id within the dataflow.
@@ -126,7 +161,8 @@ def main():
                 _encoding = metadata["encoding"]
                 width = metadata["width"]
                 height = metadata["height"]
-                focal_length = metadata["focal_length"]
+                # Camera nodes publish it as either `focal` or `focal_length`.
+                focal_length = metadata.get("focal") or metadata["focal_length"]
                 resolution = metadata["resolution"]
 
                 depth = event["value"].to_numpy().reshape((height, width))

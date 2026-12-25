@@ -5,11 +5,11 @@ authors = [{ name = "Your Name", email = "email@email.com" }]
 description = "dora-mediapipe"
 license = { text = "MIT" }
 readme = "README.md"
-requires-python = ">=3.8"
+requires-python = ">=3.9"
 
 dependencies = [
     "dora-rs >= 0.3.9",
-    "mediapipe>=0.10.14",
+    "mediapipe>=0.10.33",
 ]
 
 [dependency-groups]

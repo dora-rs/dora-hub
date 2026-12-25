@@ -15,12 +15,16 @@ inputs:
     description: RGB/BGR or encoded (jpeg/png/bmp/webp) image frame with width/height/encoding metadata; pose landmarks are extracted from it.
   depth:
     required: false
-    description: Depth frame (with focal_length and resolution metadata) used to lift detected landmarks into 3D coordinates.
+    description: Depth frame (with focal or focal_length, and resolution metadata) used to lift detected landmarks into 3D coordinates.
 outputs:
   points2d:
     description: Flattened (x, y) pixel coordinates of the detected pose landmarks.
   points3d:
     description: Flattened (x, y, z) 3D coordinates of the pose landmarks, emitted only when a depth input has been received.
+env:
+  MODEL_PATH:
+    default: ""
+    description: Path to a MediaPipe pose landmarker .task file. The full model is downloaded on first use when unset.
 example: |
   - id: dora-mediapipe
     hub: dora-mediapipe@^0.5
