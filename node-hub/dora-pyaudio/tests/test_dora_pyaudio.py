@@ -36,3 +36,29 @@ def test_play_audio_saturates_loud_float_samples():
     np.testing.assert_array_equal(
         played, [0, 7000, 32767, 32767, 32767, -32768, -32768],
     )
+
+
+def test_play_audio_saturates_float16_samples():
+    """Float16 samples must be widened before scaling so they do not overflow."""
+    from dora_pyaudio.main import play_audio
+
+    stream = _RecordingStream()
+    audio = np.array([0.1, 0.5, 1.0, -1.0], dtype=np.float16)
+
+    play_audio(audio, 16000, stream)
+
+    played = np.frombuffer(stream.written, dtype=np.int16)
+    np.testing.assert_array_equal(played, [6998, 32767, 32767, -32768])
+
+
+def test_play_audio_passes_int16_through():
+    """Int16 samples must be played unchanged."""
+    from dora_pyaudio.main import play_audio
+
+    stream = _RecordingStream()
+    audio = np.array([0, 1, -2, 32767, -32768], dtype=np.int16)
+
+    play_audio(audio, 16000, stream)
+
+    played = np.frombuffer(stream.written, dtype=np.int16)
+    np.testing.assert_array_equal(played, audio)
