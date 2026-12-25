@@ -26,6 +26,16 @@ def raw_value_bytes(value: pa.Array) -> Optional[bytes]:
     is a slice, so only the part covered by the slice is taken.
     """
     buffers = value.buffers()
+    if pa.types.is_boolean(value.type):
+        if len(value) == 0:
+            return b""
+        start = value.offset // 8
+        end = (value.offset + len(value) + 7) // 8
+        packed = np.frombuffer(buffers[1], dtype=np.uint8)[start:end]
+        bits = np.unpackbits(packed, bitorder="little")
+        first = value.offset % 8
+        bits = bits[first : first + len(value)]
+        return np.packbits(bits, bitorder="little").tobytes()
     fixed_width = (
         (pa.types.is_primitive(value.type) and not pa.types.is_boolean(value.type))
         or pa.types.is_fixed_size_binary(value.type)

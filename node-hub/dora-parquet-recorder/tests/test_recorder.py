@@ -45,8 +45,35 @@ def test_fixed_size_binary_and_decimal_stay_raw_bytes():
 
 
 def test_types_without_a_single_value_buffer():
-    assert raw_value_bytes(pa.array([True, False])) is None
     assert raw_value_bytes(pa.array([[1, 2]])) is None
+
+
+def test_boolean_keeps_packed_values():
+    assert raw_value_bytes(pa.array([True, False, True])) == b"\x05"
+    assert raw_value_bytes(pa.array([], type=pa.bool_())) == b""
+
+
+def test_sliced_boolean_matches_standalone_array():
+    values = [False, False, False, True, False, True, True, False, True, False, True]
+    value = pa.array(values)[3:]
+    expected = raw_value_bytes(pa.array(values[3:]))
+    assert raw_value_bytes(value) == expected == b"\xad"
+
+
+def test_recorded_booleans_keep_every_value(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "LOG_DIR", str(tmp_path))
+    all_true = pa.array([True] * 2001)
+    one_false = pa.array([True] * 1000 + [False] + [True] * 1000)
+    recorder = main.DoraParquetRecorder()
+    recorder.handle_input("all_true", all_true, {})
+    recorder.handle_input("one_false", one_false, {})
+    recorder._shutdown()
+
+    recorded_all_true = pq.read_table(tmp_path / "all_true.parquet")["data"]
+    recorded_one_false = pq.read_table(tmp_path / "one_false.parquet")["data"]
+    assert recorded_all_true.to_pylist() != recorded_one_false.to_pylist()
+    assert recorded_all_true.to_pylist() == [raw_value_bytes(all_true)]
+    assert recorded_one_false.to_pylist() == [raw_value_bytes(one_false)]
 
 
 def test_recorded_file_contains_the_string(tmp_path, monkeypatch):
