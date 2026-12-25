@@ -69,3 +69,21 @@ nodes:
 ```bash
 pip install .
 ```
+
+## Runtime compatibility
+
+The dependency allows Dora SDK releases from 0.3.5 through 1.x.
+To test with Dora 1.1.0 on Linux without a camera or display, use Python 3.12:
+
+```bash
+uv venv --python 3.12
+source .venv/bin/activate
+uv pip install . 'dora-rs==1.1.0' 'dora-rs-cli==1.1.0' pytest
+python -m pytest -q
+dora run tests/headless-smoke/dataflow.yml --stop-after 30s
+```
+
+The smoke dataflow sends synthetic camera images and a tick through the
+installed dashboard using SDL's dummy drivers. The sink checks the forwarded
+tick and the final end signal, then prints `VERIFIED_LEROBOT_DASHBOARD_OUTPUT`.
+The pytest tests exercise the recording and failure keyboard events as well.

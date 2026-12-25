@@ -1,0 +1,21 @@
+nodes:
+  - id: source
+    path: source.py
+    outputs: [image_left, image_right, tick]
+
+  - id: dashboard
+    path: lerobot-dashboard
+    env:
+      SDL_VIDEODRIVER: dummy
+      SDL_AUDIODRIVER: dummy
+    inputs:
+      image_left: source/image_left
+      image_right: source/image_right
+      tick: source/tick
+    outputs: [tick, episode, failed, end]
+
+  - id: sink
+    path: sink.py
+    inputs:
+      tick: dashboard/tick
+      end: dashboard/end
