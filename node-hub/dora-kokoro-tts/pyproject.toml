@@ -13,6 +13,9 @@ dependencies = [
   "soundfile>=0.13.1",
   "misaki[zh]",
   "en-core-web-sm",
+  # curated-transformers, used by misaki, needs torch.jit.script, which
+  # PyTorch 2.16 removed.
+  "torch < 2.16",
 ]
 
 [dependency-groups]

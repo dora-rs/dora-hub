@@ -8,7 +8,8 @@ import torch
 from dora import Node
 from silero_vad import get_speech_timestamps, load_silero_vad
 
-model = load_silero_vad()
+# The default TorchScript model no longer loads since PyTorch 2.16.
+model = load_silero_vad(onnx=True)
 MIN_SILENCE_DURATION_MS = int(os.getenv("MIN_SILENCE_DURATION_MS", "200"))
 MIN_SPEECH_DURATION_MS = int(os.getenv("MIN_SPEECH_DURATION_MS", "300"))
 THRESHOLD = float(os.getenv("THRESHOLD", "0.4"))
