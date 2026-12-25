@@ -12,6 +12,8 @@ dependencies = [
   "huggingface-hub>=0.29.0",
   "opencv-python>=4.11.0.86",
   "sam2>=1.1.0",
+  # sam2 needs torch.jit.script, which PyTorch 2.16 removed.
+  "torch < 2.16",
 ]
 
 [tool.uv]

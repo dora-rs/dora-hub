@@ -20,9 +20,11 @@ The node connects as a dora node and processes input events:
   disabled by an early `continue`).
 - **`boxes2d`** inputs run box-prompted prediction. The value is either a plain
   xyxy Arrow array or a `StructArray` with `bbox` and `labels`; metadata must
-  carry `encoding: xyxy` and an `image_id` referencing a previously received
-  image input id. An empty value emits an empty `masks` array; otherwise the
-  predicted masks are emitted on `masks`.
+  carry `format: xyxy` (or `encoding: xyxy`) and may carry an `image_id`
+  referencing a previously received image input id (defaults to the first cached
+  image). No boxes emits an empty `masks` array; otherwise the predicted masks
+  are emitted on `masks`. If no image has been received yet, the event is
+  skipped.
 - **`points`** inputs run point-prompted prediction against the image named by
   `metadata["image_id"]` (defaulting to the first cached image), then emit
   `masks`. If no image has been received yet, the event is skipped.
@@ -36,8 +38,8 @@ even though the code would also accept any id containing those tokens (e.g.
 ## Inputs
 
 - `image`: image to segment. Metadata must carry `encoding`, `width`, `height`.
-- `boxes2d`: xyxy box prompts. Metadata must carry `encoding: xyxy` and
-  `image_id`. Triggers a `masks` output.
+- `boxes2d`: xyxy box prompts. Metadata must carry `format: xyxy` (or
+  `encoding: xyxy`) and may carry `image_id`. Triggers a `masks` output.
 - `points`: x,y point prompts. Metadata may carry `image_id`. Triggers a `masks`
   output.
 

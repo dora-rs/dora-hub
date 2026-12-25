@@ -149,12 +149,20 @@ def main():
                     labels = None
                     return_type = pa.Array
 
+                if len(boxes2d) == 0:
+                    node.send_output("masks", pa.array([]), {"primitive": "masks"})
+                    continue
+                if len(frames) == 0:
+                    continue
+
                 metadata = event["metadata"]
-                encoding = metadata["encoding"]
-                if encoding != "xyxy":
-                    raise RuntimeError(f"Unsupported boxes2d encoding: {encoding}")
+                # Detectors such as dora-yolo keep the image's `encoding` and
+                # describe the boxes in `format`.
+                box_format = metadata.get("format") or metadata.get("encoding")
+                if box_format != "xyxy":
+                    raise RuntimeError(f"Unsupported boxes2d format: {box_format}")
                 boxes2d = boxes2d.reshape(-1, 4)
-                image_id = metadata["image_id"]
+                image_id = metadata.get("image_id", next(iter(frames)))
                 with (
                     torch.inference_mode(),
                     torch.autocast(
