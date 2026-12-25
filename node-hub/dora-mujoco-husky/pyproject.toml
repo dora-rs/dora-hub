@@ -29,3 +29,6 @@ extend-select = [
   "NPY",  # Ruff's NPY rule
   "N",    # Ruff's N rule
 ]
+
+[tool.setuptools.package-data]
+dora_mujoco_husky = ["husky/*.xml"]
