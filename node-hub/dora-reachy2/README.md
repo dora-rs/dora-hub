@@ -14,7 +14,7 @@ set of frames and emits them:
 - the left teleop frame (`image_left`),
 - the right teleop frame (`image_right`),
 - the depth camera's color frame (`image_depth`), and
-- the depth frame in meters (`depth`), with camera intrinsics in its metadata.
+- the depth frame in millimeters (`depth`), with camera intrinsics in its metadata.
 
 ## Inputs
 
@@ -28,8 +28,8 @@ set of frames and emits them:
   metadata carries width, height, encoding, primitive.
 - `image_depth`: depth camera color frame (bgr8), flattened Arrow array;
   metadata carries width, height, encoding, primitive.
-- `depth`: depth frame in meters (float64), flattened Arrow array; metadata
-  carries width, height, focal, resolution, primitive.
+- `depth`: depth frame in millimeters (uint16), flattened Arrow array; metadata
+  carries width, height, encoding (mono16), focal, resolution, primitive.
 
 ## Environment variables
 

@@ -23,7 +23,7 @@ outputs:
   image_depth:
     description: Depth camera color frame (bgr8) as a flattened Arrow array; metadata carries width, height, encoding, primitive.
   depth:
-    description: Depth frame in meters (float64) as a flattened Arrow array; metadata carries width, height, focal, resolution, primitive.
+    description: Depth frame in millimeters (uint16) as a flattened Arrow array; metadata carries width, height, encoding (mono16), focal, resolution, primitive.
 env:
   ROBOT_IP:
     type: string
