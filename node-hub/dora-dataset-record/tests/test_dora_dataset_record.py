@@ -52,3 +52,57 @@ def test_record_and_finalize_episode(tmp_path, monkeypatch):
     assert table.num_rows == 2
     assert table["timestamp"].to_pylist() == [0.0, 0.25]
     assert table["observation.images.front"].null_count == 0
+
+
+def test_single_episode_finishes(tmp_path, monkeypatch, capsys):
+    """Recording one episode stops on its own and finalizes the dataset."""
+    import time
+
+    import pyarrow as pa
+
+    from dora_dataset_record import main as recorder
+
+    class FakeNode:
+        """Send robot data until the recorder stops, in place of a dora node."""
+
+        def __iter__(self):
+            deadline = time.time() + 10
+            while time.time() < deadline:
+                for name in ("robot_action", "robot_state"):
+                    yield {"type": "INPUT", "id": name, "value": pa.array([0.5])}
+                time.sleep(0.02)
+            pytest.fail("the recorder did not stop after its last episode")
+
+        def send_output(self, **_):
+            pass
+
+    for name, value in {
+        "ROBOT_JOINTS": "arm",
+        "REPO_ID": "local/dora-recorder-test",
+        "ROOT_PATH": str(tmp_path / "dataset"),
+        "TOTAL_EPISODES": "1",
+        "EPISODE_DURATION_S": "1",
+    }.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(recorder, "Node", FakeNode)
+
+    recorder.main()
+
+    assert "Dataset recording completed. Total episodes: 1" in capsys.readouterr().out
+
+
+def test_yuv420_frame_is_converted_to_rgb():
+    """Decode a yuv420 frame as sent by opencv-video-capture."""
+    import cv2
+    import numpy as np
+    import pyarrow as pa
+
+    from dora_dataset_record.main import DoraLeRobotRecorder
+
+    red = np.full((16, 32, 3), (255, 0, 0), dtype=np.uint8)
+    yuv = cv2.cvtColor(red, cv2.COLOR_RGB2YUV_I420)
+    image = DoraLeRobotRecorder._convert_camera_data(
+        None, pa.array(yuv.ravel()), {"height": 16, "width": 32, "encoding": "yuv420"}
+    )
+
+    np.testing.assert_allclose(image, red, atol=3)
