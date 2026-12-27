@@ -193,7 +193,10 @@ class DoraLeRobotRecorder:
 
         # If in reset phase, check if reset time is over
         if self.in_reset_phase or self.last_episode:
-            if current_time - self.reset_start_time >= self.reset_duration:
+            if (
+                self.last_episode
+                or current_time - self.reset_start_time >= self.reset_duration
+            ):
                 self.in_reset_phase = False
                 if self.episode_index < self.total_episodes:
                     self._start_episode()
@@ -316,7 +319,9 @@ class DoraLeRobotRecorder:
         """Convert camera data from 1D pyarrow array to numpy format."""
         height, width = metadata.get("height"), metadata.get("width")
         encoding = metadata.get("encoding")
-        image = dora_data.to_numpy().reshape(height, width, 3)
+        # yuv420 stores 1.5 bytes per pixel, the other encodings store 3
+        shape = (height * 3 // 2, width) if encoding == "yuv420" else (height, width, 3)
+        image = dora_data.to_numpy().reshape(shape)
 
         if encoding == "bgr8":
             image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
