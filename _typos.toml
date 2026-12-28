@@ -2,6 +2,9 @@
 # *sigh* this just isn't worth the cost of fixing
 DeviceNDArray = "DeviceNDArray"
 Feedforward_2nd_Gain = "Feedforward_2nd_Gain"
+# Windows SDK import library (secur32.lib) quoted in dora-point-cloud-filter's
+# MSVC build notes; the tokenizer splits it into "secur" + "32".
+secur32 = "secur32"
 
 [default.extend-words]
 # NumPy's `ndarray.flags.writeable` (used by dora-rcdl-detector).

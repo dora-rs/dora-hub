@@ -156,14 +156,15 @@ public:
 
     /// 返回与 (x, y, z) 距离最近的点距，超出容差半径时返回 double 上限。
     double nearestDistance(double x, double y, double z) const {
-        const long ix = cellIndex(x);
-        const long iy = cellIndex(y);
-        const long iz = cellIndex(z);
+        const long cell_x = cellIndex(x);
+        const long cell_y = cellIndex(y);
+        const long cell_z = cellIndex(z);
         double best = 1e30;
         for (long dx = -1; dx <= 1; ++dx) {
             for (long dy = -1; dy <= 1; ++dy) {
                 for (long dz = -1; dz <= 1; ++dz) {
-                    const auto found = cells_.find(key(ix + dx, iy + dy, iz + dz));
+                    const auto found =
+                        cells_.find(key(cell_x + dx, cell_y + dy, cell_z + dz));
                     if (found == cells_.end()) {
                         continue;
                     }
@@ -186,7 +187,7 @@ private:
         return static_cast<long>(std::floor(value / cell_));
     }
 
-    static std::uint64_t key(long ix, long iy, long iz) {
+    static std::uint64_t key(long cell_x, long cell_y, long cell_z) {
         // 每轴 21 bit，偏移到非负区间；超出范围的值被夹到边界（真值点云远小于该范围）。
         auto code = [](long value) {
             constexpr long kOffset = 1L << 20;
@@ -195,7 +196,7 @@ private:
             shifted = std::max(0L, std::min(kMax, shifted));
             return static_cast<std::uint64_t>(shifted);
         };
-        return (code(ix) << 42) | (code(iy) << 21) | code(iz);
+        return (code(cell_x) << 42) | (code(cell_y) << 21) | code(cell_z);
     }
 
     const std::vector<point_cloud_filter::PointXYZI>& points_;

@@ -262,14 +262,14 @@ void applyVoxelGrid(const VoxelGridConfig& config, const std::vector<PointXYZI>&
     lookup.reserve(in.size());
 
     for (const PointXYZI& point : in) {
-        const std::int64_t ix = static_cast<std::int64_t>(
+        const std::int64_t cell_x = static_cast<std::int64_t>(
             std::floor(static_cast<double>(point.x) / leaf_x));
-        const std::int64_t iy = static_cast<std::int64_t>(
+        const std::int64_t cell_y = static_cast<std::int64_t>(
             std::floor(static_cast<double>(point.y) / leaf_y));
-        const std::int64_t iz = static_cast<std::int64_t>(
+        const std::int64_t cell_z = static_cast<std::int64_t>(
             std::floor(static_cast<double>(point.z) / leaf_z));
         const std::uint64_t key =
-            (axisCode(ix) << 42) | (axisCode(iy) << 21) | axisCode(iz);
+            (axisCode(cell_x) << 42) | (axisCode(cell_y) << 21) | axisCode(cell_z);
 
         const auto inserted = lookup.emplace(key, accumulators.size());
         if (inserted.second) {

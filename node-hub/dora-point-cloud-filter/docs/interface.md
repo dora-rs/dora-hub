@@ -86,8 +86,8 @@ offset 12  : point_count × 16 B   // 每个点 4 × float32
 | ---: | --- | --- | --- | --- |
 | 1 | `temporal` | 时域 | 帧级门控：与上一帧**被接受**的帧间隔 < 1/`max_rate_hz` 时整帧丢弃；时间戳回退或间隔 > `max_stamp_gap_s` 视为断流，重置计时 | 无（本节点新增，见第 7 节） |
 | 2 | `crop_box` | 空域 | 轴对齐裁剪盒；`negative=false` 保留盒内点，`true` 保留盒外点；边界上的点两种模式都丢（与上游严格不等式一致） | `crop_box_point.cc` |
-| 3 | `ring_outlier` | 空域 | 同环按方位角切段（方位角间隔或深度突变切段），段内点数 < `min_segment_points` 的整段丢弃；切段阈值必须大于雷达方位角步长 | `ring_outlier_fliter.cc` |
-| 4 | `voxel_grid` | 空域 | 体素降采样，每体素输出质心 | `voxel_grid_downsample_filtre.cc`（PCL `VoxelGrid`） |
+| 3 | `ring_outlier` | 空域 | 同环按方位角切段（方位角间隔或深度突变切段），段内点数 < `min_segment_points` 的整段丢弃；切段阈值必须大于雷达方位角步长 | `ring_outlier_filter.cc` |
+| 4 | `voxel_grid` | 空域 | 体素降采样，每体素输出质心 | `voxel_grid_downsample_filter.cc`（PCL `VoxelGrid`） |
 | 5 | `max_points` | 空域 | 点数超过上限时按等间隔抽稀（确定性，替代上游 `RandomSample`） | 同上（PCL `RandomSample` 的确定性替代） |
 
 `temporal` 丢帧时后续阶段不执行，`stages` 里只有 `temporal` 一段（`in = 输入点数`、

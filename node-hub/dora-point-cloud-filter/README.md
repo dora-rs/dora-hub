@@ -7,7 +7,7 @@ box, ring outlier removal, voxel downsampling and a point cap — each stage con
 each stage's dropped-point count reported per frame.
 
 Rewritten in C++17 from Autoware's `localization/pointcloud_preprocessor` dora nodes
-(`crop_box_point`, `ring_outlier_fliter`, `voxel_grid_downsample_filtre`) without pulling in
+(`crop_box_point`, `ring_outlier_filter`, `voxel_grid_downsample_filter`) without pulling in
 ROS, PCL or Eigen. The time-domain stage and the per-stage drop accounting are new (the
 blueprint has neither).
 
@@ -21,7 +21,7 @@ Five stages, fixed order, each switchable in the JSON config. A frame always sat
 | ---: | --- | --- | --- | --- |
 | 1 | `temporal` | time | Drops a whole frame when it arrives less than `1/max_rate_hz` seconds after the last **accepted** frame; a timestamp regression or a gap above `max_stamp_gap_s` restarts the timer | none (new) |
 | 2 | `crop_box` | space | Axis-aligned box; keeps points inside, or outside when `negative` is true. Boundary points are dropped in both modes (upstream strict inequalities) | `crop_box_point.cc` |
-| 3 | `ring_outlier` | space | Splits each ring into segments at azimuth gaps or depth jumps, then drops segments shorter than `min_segment_points` | `ring_outlier_fliter.cc` |
+| 3 | `ring_outlier` | space | Splits each ring into segments at azimuth gaps or depth jumps, then drops segments shorter than `min_segment_points` | `ring_outlier_filter.cc` |
 | 4 | `voxel_grid` | space | One centroid per voxel | PCL `VoxelGrid` as used upstream |
 | 5 | `max_points` | space | Deterministic even-stride decimation above a point cap | `RandomSample(..., 5000)` upstream |
 

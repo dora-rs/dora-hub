@@ -6,7 +6,7 @@ dora 上的点云时域 + 空域滤波节点：帧率门控、裁剪盒、环形
 每个阶段都可配置，并且**每个阶段丢弃的点数都逐帧可查**。
 
 以 Autoware `localization/pointcloud_preprocessor` 的三个 dora 滤波节点
-（`crop_box_point`、`ring_outlier_fliter`、`voxel_grid_downsample_filtre`）为蓝本重写成
+（`crop_box_point`、`ring_outlier_filter`、`voxel_grid_downsample_filter`）为蓝本重写成
 C++17 实现，不引入 ROS / PCL / Eigen。时域门控与逐阶段丢点统计是本节点新增的
 （蓝本里没有）。
 
@@ -19,7 +19,7 @@ C++17 实现，不引入 ROS / PCL / Eigen。时域门控与逐阶段丢点统�
 | ---: | --- | --- | --- | --- |
 | 1 | `temporal` | 时域 | 与上一帧**被接受**的帧间隔小于 `1/max_rate_hz` 秒时整帧丢弃；时间戳回退或间隔超过 `max_stamp_gap_s` 视为断流，重置计时 | 无（新增） |
 | 2 | `crop_box` | 空域 | 轴对齐裁剪盒：默认保留盒内点，`negative` 为真时保留盒外点；边界上的点两种模式都丢（沿用上游严格不等式） | `crop_box_point.cc` |
-| 3 | `ring_outlier` | 空域 | 同一激光环按方位角间隔或深度突变切段，段内点数不足 `min_segment_points` 的整段丢弃 | `ring_outlier_fliter.cc` |
+| 3 | `ring_outlier` | 空域 | 同一激光环按方位角间隔或深度突变切段，段内点数不足 `min_segment_points` 的整段丢弃 | `ring_outlier_filter.cc` |
 | 4 | `voxel_grid` | 空域 | 每个体素输出一个质心 | 上游所用的 PCL `VoxelGrid` |
 | 5 | `max_points` | 空域 | 点数超过上限时按等间隔抽稀（确定性） | 上游 `RandomSample(..., 5000)` |
 
