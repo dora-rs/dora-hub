@@ -7,6 +7,7 @@ on:
   pull_request:
     paths:
       - "node-hub/dora-euclidean-cluster/**"
+      - "node-hub/dora-point-cloud-filter/**"
       - "node-hub/dora-time-align/**"
       - "examples/dora-time-align/**"
       - "node-hub/dora-lidar-distortion/**"
@@ -17,6 +18,7 @@ on:
       - main
     paths:
       - "node-hub/dora-euclidean-cluster/**"
+      - "node-hub/dora-point-cloud-filter/**"
       - "node-hub/dora-time-align/**"
       - "examples/dora-time-align/**"
       - "node-hub/dora-lidar-distortion/**"
@@ -36,6 +38,42 @@ jobs:
     defaults:
       run:
         working-directory: node-hub/dora-euclidean-cluster
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build g++
+
+      - name: Configure core library and dev tests
+        # No dora SDK needed: the node targets stay off, the core tests do not link dora.
+        run: >
+          cmake -S . -B build_dev -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DBUILD_DORA_NODE=OFF
+          -DBUILD_DEV_TESTS=ON
+
+      - name: Build
+        run: cmake --build build_dev --parallel
+
+      - name: Run unit tests
+        run: ctest --test-dir build_dev --output-on-failure
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate node manifest
+        run: |
+          pip install --quiet dora-rs-cli==1.2.0
+          dora validate --node-manifest dora-node.yml
+
+  dora-point-cloud-filter:
+    name: "dora-point-cloud-filter"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: node-hub/dora-point-cloud-filter
     steps:
       - uses: actions/checkout@v5
 

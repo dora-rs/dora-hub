@@ -1,0 +1,34 @@
+{
+  "version": "1.0.0",
+  "source": "scenario_01_urban_near.pcd",
+  "note": "近距城区：地面 + 车辆/墙/杆 + 空中孤立噪点",
+  "tolerance_m": 0.5,
+  "min_retention": 0.9,
+  "max_noise_retention": 0.05,
+  "objects": [
+    {
+      "id": "car_8m",
+      "description": "8 m 车辆 4.2x1.8x1.5 m",
+      "index_start": 7539,
+      "index_end": 7993
+    },
+    {
+      "id": "wall_12m",
+      "description": "12 m 墙体 0.4x12x2.7 m",
+      "index_start": 7993,
+      "index_end": 9769
+    },
+    {
+      "id": "pole_20m",
+      "description": "20 m 立杆 0.9x0.9x3.7 m",
+      "index_start": 9769,
+      "index_end": 9781
+    }
+  ],
+  "excluded": [],
+  "noise": {
+    "index_start": 9781,
+    "index_end": 10381,
+    "description": "空中孤立噪点，不计入有效特征，应由 ring_outlier 丢弃"
+  }
+}

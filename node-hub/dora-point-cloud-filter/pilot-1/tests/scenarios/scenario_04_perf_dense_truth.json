@@ -1,0 +1,40 @@
+{
+  "version": "1.0.0",
+  "source": "scenario_04_perf_dense.pcd",
+  "note": "密集城区：40 Hz 满帧吞吐与时延实测用",
+  "tolerance_m": 0.5,
+  "min_retention": 0.9,
+  "max_noise_retention": 0.05,
+  "objects": [
+    {
+      "id": "car_7m",
+      "description": "7 m 车辆",
+      "index_start": 16358,
+      "index_end": 17435
+    },
+    {
+      "id": "car_14m",
+      "description": "14 m 车辆",
+      "index_start": 17435,
+      "index_end": 17778
+    },
+    {
+      "id": "wall_18m",
+      "description": "18 m 长墙",
+      "index_start": 17778,
+      "index_end": 19583
+    },
+    {
+      "id": "pole_26m",
+      "description": "26 m 立杆 0.9x0.9x4.1 m",
+      "index_start": 19583,
+      "index_end": 19602
+    }
+  ],
+  "excluded": [],
+  "noise": {
+    "index_start": 19602,
+    "index_end": 20402,
+    "description": "空中孤立噪点，不计入有效特征，应由 ring_outlier 丢弃"
+  }
+}

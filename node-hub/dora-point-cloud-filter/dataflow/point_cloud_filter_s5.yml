@@ -1,0 +1,31 @@
+# 场景 5：稀疏目标 + 高噪点密度（pilot-1/tests/scenarios/scenario_03_sparse_noise.pcd）
+#
+#   dora run dataflow/point_cloud_filter_s5.yml
+#
+# 1500 个空中孤立噪点（占输入 20.7%）+ 一块 15 m 护栏。默认链下噪点必须几乎全被
+# ring_outlier 丢弃，同时护栏的有效特征保留率 >= 90%。
+#
+# 该场景方位角步长 1.2°，比默认 azimuth_gap_deg（1.0°）大：切段阈值必须大于雷达的
+# 方位角步长，否则每个点都会自成一段而被整帧丢弃。因此用场景配置把阈值放到 1.6°。
+nodes:
+  - id: lidar_replay
+    path: ../build/pointcloud_replay
+    args: ../pilot-1/tests/scenarios/scenario_03_sparse_noise.pcd 10 5
+    outputs:
+      - pointcloud
+
+  - id: point_cloud_filter
+    path: ../build/point_cloud_filter_node
+    args: ../pilot-1/tests/config/scenario_05_sparse_noise.json
+    inputs:
+      pointcloud: lidar_replay/pointcloud
+    outputs:
+      - filtered_pointcloud
+      - filter_stats
+
+  - id: filter_sink
+    path: ../build/filter_sink
+    args: sink_output/s5 --scenario ../pilot-1/tests/scenarios/scenario_03_sparse_noise.pcd --truth ../pilot-1/tests/scenarios/scenario_03_sparse_noise_truth.json --expect-frames 5 --expect-accepted-frames 5 --min-retention 0.90 --min-dropped-ring-outlier 5000
+    inputs:
+      filtered_pointcloud: point_cloud_filter/filtered_pointcloud
+      filter_stats: point_cloud_filter/filter_stats

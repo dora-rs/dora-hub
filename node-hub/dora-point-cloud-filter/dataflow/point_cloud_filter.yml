@@ -1,0 +1,21 @@
+# 真实雷达编排示例（上位机/整机 dataflow 用这一份）
+#
+#   dora run dataflow/point_cloud_filter.yml
+#
+# 把 `lidar/pointcloud` 换成你实际驱动节点输出的话题即可；下游拿
+# `filtered_pointcloud`（滤波后点云）与 `filter_stats`（每帧点数账目）。
+nodes:
+  - id: point_cloud_filter
+    path: ../build/point_cloud_filter_node
+    args: ../config/point_cloud_filter.json
+    inputs:
+      pointcloud: lidar/pointcloud
+    outputs:
+      - filtered_pointcloud
+      - filter_stats
+
+  # 下游示例：换成聚类/地面分割/记录节点均可。
+  # - id: downstream
+  #   path: ../build/<your_node>
+  #   inputs:
+  #     pointcloud: point_cloud_filter/filtered_pointcloud

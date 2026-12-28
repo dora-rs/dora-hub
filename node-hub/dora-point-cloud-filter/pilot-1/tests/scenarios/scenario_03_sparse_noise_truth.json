@@ -1,0 +1,22 @@
+{
+  "version": "1.0.0",
+  "source": "scenario_03_sparse_noise.pcd",
+  "note": "稀疏目标 + 大量空中噪点：验证 ring_outlier 去离群点",
+  "tolerance_m": 0.5,
+  "min_retention": 0.9,
+  "max_noise_retention": 0.08,
+  "objects": [
+    {
+      "id": "barrier_15m",
+      "description": "15 m 护栏 0.8x6x1.2 m",
+      "index_start": 5510,
+      "index_end": 5738
+    }
+  ],
+  "excluded": [],
+  "noise": {
+    "index_start": 5738,
+    "index_end": 7238,
+    "description": "空中孤立噪点，不计入有效特征，应由 ring_outlier 丢弃"
+  }
+}

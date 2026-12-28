@@ -1,0 +1,28 @@
+# 场景 2：裁剪盒外结构（pilot-1/tests/scenarios/scenario_02_out_of_box.pcd）
+#
+#   dora run dataflow/point_cloud_filter_s2.yml
+#
+# 配置把裁剪盒收到 ±40 m：62~92 m 的两栋高层必须被 crop_box 全部丢弃
+# （truth 里列为 excluded），盒内 10 m 车辆必须保留。
+nodes:
+  - id: lidar_replay
+    path: ../build/pointcloud_replay
+    args: ../pilot-1/tests/scenarios/scenario_02_out_of_box.pcd 10 5
+    outputs:
+      - pointcloud
+
+  - id: point_cloud_filter
+    path: ../build/point_cloud_filter_node
+    args: ../pilot-1/tests/config/scenario_02_out_of_box.json
+    inputs:
+      pointcloud: lidar_replay/pointcloud
+    outputs:
+      - filtered_pointcloud
+      - filter_stats
+
+  - id: filter_sink
+    path: ../build/filter_sink
+    args: sink_output/s2 --scenario ../pilot-1/tests/scenarios/scenario_02_out_of_box.pcd --truth ../pilot-1/tests/scenarios/scenario_02_out_of_box_truth.json --expect-frames 5 --expect-accepted-frames 5 --min-retention 0.90 --min-dropped-crop-box 1000
+    inputs:
+      filtered_pointcloud: point_cloud_filter/filtered_pointcloud
+      filter_stats: point_cloud_filter/filter_stats
