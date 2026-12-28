@@ -12,7 +12,7 @@ repository.workspace = true
 
 [dependencies]
 chrono = "0.4.31"
-dora-node-api = { workspace = true, features = ["tracing"] }
+dora-node-api = { version = "=1.1.0", default-features = false, features = ["tracing", "arrow-v59"] }
 eyre = "0.6.8"
 figment = { version = "0.10.0", features = ["env", "json", "toml", "yaml"] }
 futures = "0.3.31"
