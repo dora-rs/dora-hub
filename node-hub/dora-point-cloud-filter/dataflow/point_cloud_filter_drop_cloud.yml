@@ -1,0 +1,28 @@
+# 负向场景：丢一帧点云（dataflow 本身必须失败）
+#
+#   dora run dataflow/point_cloud_filter_drop_cloud.yml
+#
+# 回放只发 2 帧，sink 期望 3 帧：只有帧数校验失败，其余（逐帧账目、点数一致、
+# 保留率）都成立，因此失败一定来自帧数校验而不是别的原因。
+nodes:
+  - id: lidar_replay
+    path: ../build/pointcloud_replay
+    args: ../pilot-1/tests/scenarios/scenario_01_urban_near.pcd 10 2
+    outputs:
+      - pointcloud
+
+  - id: point_cloud_filter
+    path: ../build/point_cloud_filter_node
+    args: ../config/point_cloud_filter.json
+    inputs:
+      pointcloud: lidar_replay/pointcloud
+    outputs:
+      - filtered_pointcloud
+      - filter_stats
+
+  - id: filter_sink
+    path: ../build/filter_sink
+    args: sink_output/drop_cloud --scenario ../pilot-1/tests/scenarios/scenario_01_urban_near.pcd --truth ../pilot-1/tests/scenarios/scenario_01_urban_near_truth.json --expect-frames 3 --expect-accepted-frames 2
+    inputs:
+      filtered_pointcloud: point_cloud_filter/filtered_pointcloud
+      filter_stats: point_cloud_filter/filter_stats

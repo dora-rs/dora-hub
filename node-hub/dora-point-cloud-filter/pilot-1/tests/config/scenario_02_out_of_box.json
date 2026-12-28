@@ -1,0 +1,39 @@
+{
+  "frame_id": "lidar",
+  "temporal": {
+    "enabled": true,
+    "max_rate_hz": 0.0,
+    "max_stamp_gap_s": 0.5
+  },
+  "crop_box": {
+    "enabled": true,
+    "min_x": -40.0,
+    "min_y": -40.0,
+    "min_z": -3.0,
+    "max_x": 40.0,
+    "max_y": 40.0,
+    "max_z": 5.0,
+    "negative": false
+  },
+  "ring_outlier": {
+    "enabled": true,
+    "elevation_min_deg": -25.0,
+    "elevation_max_deg": 15.0,
+    "elevation_resolution_deg": 0.4,
+    "max_rings": 128,
+    "azimuth_gap_deg": 1.0,
+    "distance_ratio": 1.1,
+    "depth_criterion": "range",
+    "min_segment_points": 2
+  },
+  "voxel_grid": {
+    "enabled": true,
+    "leaf_size_x": 0.5,
+    "leaf_size_y": 0.5,
+    "leaf_size_z": 0.2
+  },
+  "max_points": {
+    "enabled": true,
+    "max_points": 5000
+  }
+}

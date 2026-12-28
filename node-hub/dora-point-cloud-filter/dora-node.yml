@@ -1,0 +1,26 @@
+apiVersion: 1
+name: dora-point-cloud-filter
+namespace: dora-rs
+description: Time- and space-domain lidar point cloud filtering (frame-rate gate, crop box, ring outlier removal, voxel downsampling, point cap) with per-stage drop accounting.
+categories: [filter]
+keywords: [lidar, pointcloud, filter, downsample, voxel-grid, outlier-removal, autoware]
+runtime: cpp
+entrypoint: build/point_cloud_filter_node
+build: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel
+dora: ">=1.1.0,<2"
+platforms: [linux-x86_64, windows-x86_64]
+inputs:
+  pointcloud:
+    description: Raw binary frame (no registered dora type) - little-endian double timestamp + uint32 point_count + float x/y/z/intensity points, meters.
+outputs:
+  filtered_pointcloud:
+    description: Raw binary frame (no registered dora type) - same layout as the input, intensity passed through; published every frame (empty when the temporal gate drops the frame).
+  filter_stats:
+    description: Raw UTF-8 JSON text (no registered dora type) - per-frame counts (input/kept/dropped), per-stage drop counts, cumulative totals and latency in ms.
+example: |
+  - id: point_cloud_filter
+    path: ../build/point_cloud_filter_node
+    args: ../config/point_cloud_filter.json
+    inputs:
+      pointcloud: lidar/pointcloud
+    outputs: [filtered_pointcloud, filter_stats]

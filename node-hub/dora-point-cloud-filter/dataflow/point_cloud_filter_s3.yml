@@ -1,0 +1,29 @@
+# 场景 3：时域门控（pilot-1/tests/scenarios/scenario_01_urban_near.pcd）
+#
+#   dora run dataflow/point_cloud_filter_s3.yml
+#
+# 雷达按 40 Hz 出帧，配置的 temporal.max_rate_hz = 30：相邻被接受帧的间隔必须
+# >= 1/30 s，因此 60 帧里恰好 30 帧被接受、30 帧整帧丢弃（时间戳是 40 Hz 的定步长，
+# 判定完全由消息时间戳决定，与投递抖动无关）。
+nodes:
+  - id: lidar_replay
+    path: ../build/pointcloud_replay
+    args: ../pilot-1/tests/scenarios/scenario_01_urban_near.pcd 40 60
+    outputs:
+      - pointcloud
+
+  - id: point_cloud_filter
+    path: ../build/point_cloud_filter_node
+    args: ../pilot-1/tests/config/scenario_03_temporal_gate.json
+    inputs:
+      pointcloud: lidar_replay/pointcloud
+    outputs:
+      - filtered_pointcloud
+      - filter_stats
+
+  - id: filter_sink
+    path: ../build/filter_sink
+    args: sink_output/s3 --scenario ../pilot-1/tests/scenarios/scenario_01_urban_near.pcd --truth ../pilot-1/tests/scenarios/scenario_01_urban_near_truth.json --expect-frames 60 --expect-accepted-frames 30 --min-retention 0.90 --min-dropped-temporal 300000
+    inputs:
+      filtered_pointcloud: point_cloud_filter/filtered_pointcloud
+      filter_stats: point_cloud_filter/filter_stats

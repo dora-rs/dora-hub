@@ -1,0 +1,37 @@
+{
+  "version": "1.0.0",
+  "source": "scenario_02_out_of_box.pcd",
+  "note": "盒外结构：40 m 之外的高层与地下点应由 crop_box 丢弃",
+  "tolerance_m": 0.5,
+  "min_retention": 0.9,
+  "max_noise_retention": 0.05,
+  "objects": [
+    {
+      "id": "car_10m",
+      "description": "10 m 车辆",
+      "index_start": 9959,
+      "index_end": 10469
+    }
+  ],
+  "excluded": [
+    {
+      "id": "tower_65m",
+      "description": "65 m 高层（x 超出裁剪盒）",
+      "index_start": 10469,
+      "index_end": 10613,
+      "reason": "x/y 超出 crop_box ±40 m"
+    },
+    {
+      "id": "tower_88m",
+      "description": "88 m 高层（x 超出裁剪盒）",
+      "index_start": 10613,
+      "index_end": 10746,
+      "reason": "x/y 超出 crop_box ±40 m"
+    }
+  ],
+  "noise": {
+    "index_start": 10746,
+    "index_end": 11046,
+    "description": "空中孤立噪点，不计入有效特征，应由 ring_outlier 丢弃"
+  }
+}

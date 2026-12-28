@@ -1,0 +1,28 @@
+# 场景 1：近距城区（pilot-1/tests/scenarios/scenario_01_urban_near.pcd）
+#
+#   dora run dataflow/point_cloud_filter_s1.yml
+#
+# 默认滤波链全开（时域不限速 + 裁剪 + 环形去离群 + 体素降采样 + 点数上限），
+# 期望：5 帧、5 帧被接受、有效特征保留率 >= 90%。
+nodes:
+  - id: lidar_replay
+    path: ../build/pointcloud_replay
+    args: ../pilot-1/tests/scenarios/scenario_01_urban_near.pcd 10 5
+    outputs:
+      - pointcloud
+
+  - id: point_cloud_filter
+    path: ../build/point_cloud_filter_node
+    args: ../config/point_cloud_filter.json
+    inputs:
+      pointcloud: lidar_replay/pointcloud
+    outputs:
+      - filtered_pointcloud
+      - filter_stats
+
+  - id: filter_sink
+    path: ../build/filter_sink
+    args: sink_output/s1 --scenario ../pilot-1/tests/scenarios/scenario_01_urban_near.pcd --truth ../pilot-1/tests/scenarios/scenario_01_urban_near_truth.json --expect-frames 5 --expect-accepted-frames 5 --min-retention 0.90
+    inputs:
+      filtered_pointcloud: point_cloud_filter/filtered_pointcloud
+      filter_stats: point_cloud_filter/filter_stats

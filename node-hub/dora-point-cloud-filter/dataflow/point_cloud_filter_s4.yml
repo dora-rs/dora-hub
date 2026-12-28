@@ -1,0 +1,29 @@
+# 场景 4：满帧吞吐与保留率（pilot-1/tests/scenarios/scenario_04_perf_dense.pcd）
+#
+#   dora run dataflow/point_cloud_filter_s4.yml
+#
+# 20402 点的密集城区帧，雷达按 40 Hz 连续出 60 帧，时域不限速：sink 用消息到达的
+# 墙钟时间统计端到端输出频率（要求 >= 30 Hz），同时校验节点处理时延均值 <= 30 ms
+# 与有效特征保留率 >= 90%。
+nodes:
+  - id: lidar_replay
+    path: ../build/pointcloud_replay
+    args: ../pilot-1/tests/scenarios/scenario_04_perf_dense.pcd 40 60
+    outputs:
+      - pointcloud
+
+  - id: point_cloud_filter
+    path: ../build/point_cloud_filter_node
+    args: ../config/point_cloud_filter.json
+    inputs:
+      pointcloud: lidar_replay/pointcloud
+    outputs:
+      - filtered_pointcloud
+      - filter_stats
+
+  - id: filter_sink
+    path: ../build/filter_sink
+    args: sink_output/s4 --scenario ../pilot-1/tests/scenarios/scenario_04_perf_dense.pcd --truth ../pilot-1/tests/scenarios/scenario_04_perf_dense_truth.json --expect-frames 60 --expect-accepted-frames 60 --min-retention 0.90 --min-rate-hz 30 --max-avg-ms 30 --min-dropped-voxel-grid 100000
+    inputs:
+      filtered_pointcloud: point_cloud_filter/filtered_pointcloud
+      filter_stats: point_cloud_filter/filter_stats
