@@ -55,3 +55,16 @@ nodes:
 ```bash
 pip install .
 ```
+
+## Runtime compatibility
+
+The Dora SDK requirement allows compatible releases from `0.3.5` through `1.x`,
+instead of requiring the old SDK alongside a newer dataflow runtime. Dora `2.x`
+is excluded until its compatibility is checked.
+
+To install with the SDK used in the Dora 1.1 verification matrix, use Python 3.12:
+
+```bash
+uv venv --python 3.12
+uv pip install . 'dora-rs==1.1.0'
+```
