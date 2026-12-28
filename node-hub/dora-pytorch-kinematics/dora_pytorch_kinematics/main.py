@@ -410,6 +410,14 @@ def main():
                         )
                         rob_target = ROB_TF.inverse().compose(target)
                         solution = robot.compute_ik(rob_target, last_known_state)
+                        if solution is None:
+                            print(
+                                "No IK Solution for :",
+                                target,
+                                "skipping this frame.",
+                            )
+                            continue
+
                         metadata["encoding"] = "jointstate"
                         last_known_state = solution.numpy().ravel()
                         solution = pa.array(last_known_state)
