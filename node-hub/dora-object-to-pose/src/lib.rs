@@ -11,6 +11,9 @@ use eyre::Result;
 use std::collections::HashMap;
 
 fn points_to_pose(points: &[(f32, f32, f32)]) -> Vec<f32> {
+    let Some(&(first_x, first_y, first_z)) = points.first() else {
+        return vec![];
+    };
     let (
         _sum_x,
         _sum_y,
@@ -27,7 +30,7 @@ fn points_to_pose(points: &[(f32, f32, f32)]) -> Vec<f32> {
         _z_max,
     ) = points.iter().fold(
         (
-            0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 10.0, -10.0, 10.0, -10.0, 10., -10.0,
+            0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, first_x, first_x, first_y, first_y, first_z, first_z,
         ),
         |(
             acc_x,
@@ -70,8 +73,18 @@ fn points_to_pose(points: &[(f32, f32, f32)]) -> Vec<f32> {
     let std_y = (sum_y2 / n - mean_y * mean_y).sqrt();
     let corr = cov / (std_x * std_y);
 
-    vec![mean_x, mean_y, mean_z, 0., 0., corr * f32::consts::PI / 2.]
+    // The correlation is undefined when all points share the same x or y.
+    let yaw = if x_min == x_max || y_min == y_max {
+        0.
+    } else {
+        corr * f32::consts::PI / 2.
+    };
+
+    vec![mean_x, mean_y, mean_z, 0., 0., yaw]
 }
+
+#[cfg(test)]
+mod points_to_pose_tests;
 
 pub fn lib_main() -> Result<()> {
     let (mut node, mut events) = DoraNode::init_from_env()?;
