@@ -17,8 +17,7 @@ episode index. Recording is toggled by the `episode_index` input:
   recording.
 - An `episode_index` of `-1` stops recording and encodes the buffered frames.
 
-While recording, each `image` input frame is reshaped to
-`(height, width, channels)` and written to disk as a PNG under
+While recording, each `image` input frame is written to disk as a PNG under
 `out/<dataflow_id>/videos/<VIDEO_NAME>_episode_<index>/frame_<n>.png`, and an
 `image` output referencing the target video is emitted.
 
@@ -31,8 +30,11 @@ An initial `image` output is also sent once at startup before any input arrives.
 
 ## Inputs
 
-- `image` — an image frame as an Arrow struct with `width`, `height`,
-  `channels`, and `data`. Buffered to disk as a PNG only while recording.
+- `image` — an image frame as a flat `uint8` array with `width`, `height` and
+  `encoding` in the metadata, as sent by `opencv-video-capture`. `encoding` is
+  `bgr8`, `rgb8`, `yuv420`, `jpeg`, `bmp`, `webp` or `png`. An Arrow struct with
+  `width`, `height`, `channels`, and `data` (BGR) also works. Buffered to disk as
+  a PNG only while recording.
 - `episode_index` — episode index integer. A value other than `-1` starts
   recording that episode; `-1` ends the episode and triggers MP4 encoding.
 

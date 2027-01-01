@@ -12,7 +12,7 @@ platforms: []
 inputs:
   image:
     required: true
-    description: Image frame (Arrow struct with width, height, channels, data); buffered to disk as PNG while an episode is recording.
+    description: Image frame (flat uint8 array with width, height and encoding metadata, or an Arrow struct with width, height, channels, data); buffered to disk as PNG while an episode is recording.
   episode_index:
     required: true
     description: Episode index; a value other than -1 starts recording that episode, -1 ends it and encodes the buffered frames into an MP4.
