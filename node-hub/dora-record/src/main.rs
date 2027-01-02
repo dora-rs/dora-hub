@@ -1,9 +1,10 @@
 use chrono::{DateTime, Utc};
 use dora_node_api::{
     self, DoraNode, Event, Metadata,
-    arrow::{
+    arrow_v59::{
         array::{
-            Array, ListArray, StringArray, TimestampMillisecondArray, UInt64Array, make_array,
+            Array, ArrayRef, ListArray, StringArray, TimestampMillisecondArray, UInt64Array,
+            make_array,
         },
         buffer::{OffsetBuffer, ScalarBuffer},
         datatypes::{DataType, Field, Schema},
@@ -21,17 +22,19 @@ async fn main() -> eyre::Result<()> {
     let (node, mut events) = DoraNode::init_from_env()?;
     let dataflow_id = node.dataflow_id();
     let mut writers = HashMap::new();
+    let mut closed_writers = Vec::new();
 
-    while let Some(event) = events.recv() {
+    while let Some(event) = events.recv_async().await {
         match event {
             Event::Input { id, data, metadata } => {
+                let data = data.as_array().clone();
                 match writers.get(&id) {
                     None => {
                         let field_uhlc = Field::new("timestamp_uhlc", DataType::UInt64, false);
                         let field_utc_epoch = Field::new(
                             "timestamp_utc",
                             DataType::Timestamp(
-                                dora_node_api::arrow::datatypes::TimeUnit::Millisecond,
+                                dora_node_api::arrow_v59::datatypes::TimeUnit::Millisecond,
                                 None,
                             ),
                             false,
@@ -83,22 +86,24 @@ async fn main() -> eyre::Result<()> {
                             }
                             writer.close().await
                         });
-                        tx.send((data.into(), metadata))
+                        tx.send((data, metadata))
                             .await
                             .context("Could not send event data into writer loop")?;
                         writers.insert(id, (tx, join_handle));
                     }
                     Some((tx, _)) => {
-                        tx.send((data.into(), metadata))
+                        tx.send((data, metadata))
                             .await
                             .context("Could not send event data into writer loop")?;
                     }
                 };
             }
-            Event::InputClosed { id } => match writers.remove(&id) {
-                None => {}
-                Some(tx) => drop(tx),
-            },
+            Event::InputClosed { id } => {
+                // Dropping the sender ends the writer task, which then closes its file.
+                if let Some((_, join_handle)) = writers.remove(&id) {
+                    closed_writers.push((id, join_handle));
+                }
+            }
             Event::Error(err) => {
                 println!("Error: {err}");
             }
@@ -108,8 +113,8 @@ async fn main() -> eyre::Result<()> {
         }
     }
 
-    for (id, (tx, join_handle)) in writers {
-        drop(tx);
+    closed_writers.extend(writers.into_iter().map(|(id, (_, handle))| (id, handle)));
+    for (id, join_handle) in closed_writers {
         join_handle
             .await
             .context("Writer thread failed")?
@@ -124,7 +129,7 @@ async fn main() -> eyre::Result<()> {
 /// Write a row of data into the writer
 async fn write_event(
     writer: &mut AsyncArrowWriter<tokio::fs::File>,
-    data: Arc<dyn Array>,
+    data: ArrayRef,
     metadata: &Metadata,
     schema: Arc<Schema>,
 ) -> eyre::Result<()> {
