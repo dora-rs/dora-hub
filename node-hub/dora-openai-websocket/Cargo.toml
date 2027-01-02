@@ -15,7 +15,7 @@ default = []
 python = ["pyo3"]
 
 [dependencies]
-dora-node-api = { workspace = true }
+dora-node-api = { version = "=1.1.0", default-features = false, features = ["arrow-v59"] }
 tokio = { version = "1.25.0", features = ["full", "macros"] }
 tokio-rustls = "0.24.0"
 rustls-pemfile = "1.0"

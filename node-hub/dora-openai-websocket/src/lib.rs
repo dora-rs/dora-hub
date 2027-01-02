@@ -1,16 +1,14 @@
 use base64::Engine;
 use base64::engine::general_purpose;
-use dora_node_api::ArrowData;
+use dora_node_api::DoraArray;
 use dora_node_api::DoraNode;
 use dora_node_api::Event;
 use dora_node_api::IntoArrow;
 use dora_node_api::MetadataParameters;
-use dora_node_api::arrow::array::Array;
-use dora_node_api::arrow::array::ArrayData;
-use dora_node_api::arrow::array::ArrayRef;
-use dora_node_api::arrow::array::AsArray;
-use dora_node_api::arrow::array::make_array;
-use dora_node_api::arrow::datatypes::DataType;
+use dora_node_api::arrow_v59::array::Array;
+use dora_node_api::arrow_v59::array::ArrayRef;
+use dora_node_api::arrow_v59::array::AsArray;
+use dora_node_api::arrow_v59::datatypes::DataType;
 use dora_node_api::dora_core::config::DataId;
 use dora_node_api::into_vec;
 use eyre::Context;
@@ -78,7 +76,7 @@ fn convert_f32_to_pcm16(samples: &[f32]) -> Vec<u8> {
 
 #[derive(Debug, Clone)]
 enum BroadcastMessage {
-    Output(DataId, MetadataParameters, ArrayData),
+    Output(DataId, MetadataParameters, DoraArray),
     Input(DataId, MetadataParameters, ArrayRef),
 }
 
@@ -108,13 +106,13 @@ async fn handle_client(
     tx.send(BroadcastMessage::Output(
         DataId::from("system_prompt".to_string()),
         MetadataParameters::default(),
-        system_prompt.into_arrow().to_data(),
+        system_prompt.into_arrow(),
     ))
     .unwrap();
     tx.send(BroadcastMessage::Output(
         DataId::from("tools".to_string()),
         MetadataParameters::default(),
-        tools.into_arrow().to_data(),
+        tools.into_arrow(),
     ))
     .unwrap();
     let payload =
@@ -262,7 +260,7 @@ async fn handle_client(
                     };
                     frame
                 } else if id.contains("audio") {
-                    let data: Vec<f32> = into_vec(&ArrowData(data)).unwrap();
+                    let data: Vec<f32> = into_vec(&DoraArray::from(data)).unwrap();
                     let data = convert_f32_to_pcm16(&data);
                     let serialized_data = OpenAIRealtimeResponse::ResponseAudioDelta {
                         response_id: "123".to_string(),
@@ -351,7 +349,7 @@ async fn handle_client(
                                     tx.send(BroadcastMessage::Output(
                                         DataId::from("audio".to_string()),
                                         parameter,
-                                        f32_data.into_arrow().to_data(),
+                                        f32_data.into_arrow(),
                                     ))
                                     .unwrap();
                                 }
@@ -363,7 +361,7 @@ async fn handle_client(
                                     tx.send(BroadcastMessage::Output(
                                         DataId::from("response.create".to_string()),
                                         parameter,
-                                        text.into_arrow().to_data(),
+                                        text.into_arrow(),
                                     ))
                                     .unwrap();
                                 }
@@ -376,11 +374,7 @@ async fn handle_client(
                                         tx.send(BroadcastMessage::Output(
                                             DataId::from("function_call_output".to_string()),
                                             parameter,
-                                            item.output
-                                                .clone()
-                                                .unwrap_or_default()
-                                                .into_arrow()
-                                                .to_data(),
+                                            item.output.clone().unwrap_or_default().into_arrow(),
                                         ))
                                         .unwrap();
                                     }
@@ -408,7 +402,7 @@ async fn handle_client(
                                         tx.send(BroadcastMessage::Output(
                                             DataId::from("text".to_string()),
                                             MetadataParameters::default(),
-                                            texts.into_arrow().to_data(),
+                                            texts.into_arrow(),
                                         ))
                                         .unwrap();
                                     }
@@ -567,7 +561,7 @@ pub fn lib_main() -> Result<(), WebSocketError> {
                         if id != DataId::from("audio".to_string()) {
                             println!("Got the following output text: {}", id);
                         }
-                        node.send_output(id, metadata, make_array(data)).unwrap();
+                        node.send_output(id, metadata, data).unwrap();
                     }
                     futures_util::future::Either::Left(Ok(BroadcastMessage::Input(
                         _id,
@@ -637,7 +631,7 @@ async fn chat_completions_handler(
         .send(BroadcastMessage::Output(
             DataId::from("response.create".to_string()),
             MetadataParameters::default(),
-            chat_request.to_texts().into_arrow().to_data(),
+            chat_request.to_texts().into_arrow(),
         ))
         .context("failed to send request")?;
     let res = loop {
