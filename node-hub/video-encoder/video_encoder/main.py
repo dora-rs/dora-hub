@@ -10,6 +10,28 @@ from dora import Node
 from ffmpeg import FFmpeg
 
 
+def read_image(value, metadata):
+    """Return an image input as a BGR array, the layout cv2.imwrite expects."""
+    if pa.types.is_struct(value.type):
+        image = value[0]
+        shape = [image[key].as_py() for key in ("height", "width", "channels")]
+        return image["data"].values.to_numpy().astype(np.uint8).reshape(shape)
+
+    data = value.to_numpy()
+    width, height, encoding = (metadata[k] for k in ("width", "height", "encoding"))
+
+    if encoding == "bgr8":
+        return data.reshape((height, width, 3))
+    if encoding == "rgb8":
+        return cv2.cvtColor(data.reshape((height, width, 3)), cv2.COLOR_RGB2BGR)
+    if encoding == "yuv420":
+        yuv = data.reshape((height * 3 // 2, width))
+        return cv2.cvtColor(yuv, cv2.COLOR_YUV2BGR_I420)
+    if encoding in ["jpeg", "jpg", "jpe", "bmp", "webp", "png"]:
+        return cv2.imdecode(data, cv2.IMREAD_COLOR)
+    raise ValueError(f"Unsupported image encoding: {encoding}")
+
+
 def main():
     """Handle dynamic nodes, ask for the name of the node in the dataflow."""
     parser = argparse.ArgumentParser(
@@ -81,17 +103,7 @@ def main():
                         event["metadata"],
                     )
 
-                    arrow_image = event["value"][0]
-                    image = {
-                        "width": arrow_image["width"].as_py(),
-                        "height": arrow_image["height"].as_py(),
-                        "channels": arrow_image["channels"].as_py(),
-                        "data": arrow_image["data"].values.to_numpy().astype(np.uint8),
-                    }
-
-                    data = image["data"].reshape(
-                        (image["height"], image["width"], image["channels"]),
-                    )
+                    data = read_image(event["value"], event["metadata"])
 
                     path = str(out_dir / f"frame_{frame_count:06d}.png")
                     cv2.imwrite(path, data)
