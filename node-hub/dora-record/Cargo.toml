@@ -2,7 +2,7 @@
 name = "dora-record"
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
+rust-version = "1.95.0"
 documentation.workspace = true
 description.workspace = true
 license.workspace = true
@@ -12,8 +12,8 @@ repository.workspace = true
 
 [dependencies]
 tokio = { version = "1.36.0", features = ["fs", "rt", "rt-multi-thread"] }
-dora-node-api = { workspace = true, features = ["tracing"] }
+dora-node-api = { version = "=1.1.0", default-features = false, features = ["tracing", "arrow-v59"] }
 eyre = "0.6.8"
 chrono = "0.4.31"
-dora-tracing = { workspace = true }
-parquet = { workspace = true, features = ["async"] }
+dora-tracing = "=1.1.0"
+parquet = { version = "59", features = ["async"] }
